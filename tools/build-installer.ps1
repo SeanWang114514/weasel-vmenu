@@ -13,7 +13,8 @@ param(
   [string]$Version = "0.17.4",
   [string]$Build = "48",
   [string]$Makensis = "makensis.exe",
-  [string]$OutDir = "dist"
+  [string]$OutDir = "dist",
+  [string]$ProfileSrc = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,7 +44,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "archives") | Out-Nu
 
 
 # 1.5 收集改版用户配置（%APPDATA%\Rime → build\pkg\weasel\profile）
-$profileSrc = if ($env:RIME_PROFILE) { $env:RIME_PROFILE } else { Join-Path $env:APPDATA "Rime" }
+# 配置源优先级: -ProfileSrc 参数 > $env:RIME_PROFILE > 仓库内 rime-sandbox > %APPDATA%\Rime
+$profileSrc = if ($ProfileSrc) { $ProfileSrc } elseif ($env:RIME_PROFILE) { $env:RIME_PROFILE } elseif (Test-Path (Join-Path $root "rime-sandbox")) { Join-Path $root "rime-sandbox" } else { Join-Path $env:APPDATA "Rime" }
 $profileStage = Join-Path $stage "profile"
 if (Test-Path $profileSrc) {
   New-Item -ItemType Directory -Force -Path $profileStage | Out-Null
