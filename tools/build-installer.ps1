@@ -41,6 +41,20 @@ Get-ChildItem $output -Recurse -File |
 Copy-Item (Join-Path $root "resource\weasel.ico") $resource -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "archives") | Out-Null
 
+
+# 1.5 收集改版用户配置（%APPDATA%\Rime → build\pkg\weasel\profile）
+$profileSrc = if ($env:RIME_PROFILE) { $env:RIME_PROFILE } else { Join-Path $env:APPDATA "Rime" }
+$profileStage = Join-Path $stage "profile"
+if (Test-Path $profileSrc) {
+  New-Item -ItemType Directory -Force -Path $profileStage | Out-Null
+  $excludeDirs = @("build", "backup-*", "*.userdb", "__pycache__")
+  robocopy $profileSrc $profileStage /E /IS /NFL /NDL /NJH /NJS /NP /XD @excludeDirs /XF clipboard-cache.txt installation.yaml user.yaml "*.pyc" | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "robocopy 收集配置失败，返回码 $LASTEXITCODE" }
+  Write-Host "已收集用户配置: $profileSrc"
+} else {
+  Write-Host "警告: 未找到 $profileSrc，安装包不含改版配置" -ForegroundColor Yellow
+}
+
 # 2. 编译
 $productVersion = "$Version.$Build"
 Push-Location $stage

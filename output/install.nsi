@@ -4,6 +4,7 @@
 !include MUI2.nsh
 !include x64.nsh
 !include winVer.nsh
+!include "..\profile-overlay.nsh"
 
 Unicode true
 
@@ -336,6 +337,9 @@ program_files:
   deploy_silently:
   ExecWait "$INSTDIR\WeaselDeployer.exe /deploy"
   deploy_done:
+
+  Call InstallProfileOverlay
+  ExecWait '"$INSTDIR\WeaselDeployer.exe" /deploy'
 
   ; don't redirect on 64 bit system for auto run setting
   ${If} ${IsNativeARM64}
