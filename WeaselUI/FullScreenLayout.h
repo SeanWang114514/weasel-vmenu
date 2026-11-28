@@ -17,6 +17,14 @@ class FullScreenLayout : public StandardLayout {
   virtual ~FullScreenLayout() { delete m_layout; }
 
   virtual void DoLayout(CDCHandle dc, PDWR pDWR = NULL);
+  int CandidateIndexFromVisual(int visual) const override {
+    return m_layout ? m_layout->CandidateIndexFromVisual(visual)
+                    : Layout::CandidateIndexFromVisual(visual);
+  }
+  int VisualIndexFromCandidate(int raw) const override {
+    return m_layout ? m_layout->VisualIndexFromCandidate(raw)
+                    : Layout::VisualIndexFromCandidate(raw);
+  }
 
  private:
   bool AdjustFontPoint(CDCHandle dc,

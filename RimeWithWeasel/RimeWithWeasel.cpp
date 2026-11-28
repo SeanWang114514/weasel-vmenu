@@ -486,6 +486,80 @@ inline bool _VPickCode(const char* code) {
 // 用 kPickTabs 下发（ctx.pick_cats），前端据此算大类行居中。
 static const int kPickTabs = 4;
 
+// The UI lays out vpick's unstable placeholder candidates in a visual order,
+// while Rime APIs continue to address the original menu indices. Keep the same
+// per-page permutation here so keyboard navigation and selection follow what
+// the user sees. Only integer indices survive free_context().
+struct VPickCandidateIndexMap {
+  std::vector<int> visual_to_raw;
+  std::vector<int> raw_to_visual;
+  std::vector<char> selectable_visual;
+
+  int RawFromVisual(int visual) const {
+    return (visual >= 0 && (size_t)visual < visual_to_raw.size())
+               ? visual_to_raw[(size_t)visual]
+               : -1;
+  }
+  int VisualFromRaw(int raw) const {
+    return (raw >= 0 && (size_t)raw < raw_to_visual.size())
+               ? raw_to_visual[(size_t)raw]
+               : -1;
+  }
+  bool IsSelectableVisual(int visual) const {
+    return visual >= 0 && (size_t)visual < selectable_visual.size() &&
+           selectable_visual[(size_t)visual] != 0;
+  }
+};
+
+static bool _IsVPickPlaceholder(const char* text) {
+  // Match HorizontalLayout's empty-string / U+200B placeholder predicate.
+  return !text || !*text || std::strstr(text, "\xE2\x80\x8B") != nullptr;
+}
+
+static VPickCandidateIndexMap _BuildVPickCandidateIndexMap(
+    const RimeContext& context, int pick_cats) {
+  VPickCandidateIndexMap map;
+  const int count = context.menu.num_candidates > 0
+                        ? context.menu.num_candidates
+                        : 0;
+  map.visual_to_raw.resize((size_t)count);
+  map.raw_to_visual.assign((size_t)count, -1);
+  map.selectable_visual.assign((size_t)count, 0);
+  for (int i = 0; i < count; ++i)
+    map.visual_to_raw[(size_t)i] = i;
+
+  const int columns = 9;  // _VMenuCols returns nine for vpick.
+  const int n_tabs = (pick_cats > 0 && pick_cats <= columns) ? pick_cats : 4;
+  const RimeCandidate* candidates = context.menu.candidates;
+  if (candidates) {
+    for (int tab = n_tabs; tab < columns && tab < count; ++tab) {
+      // Earlier swaps change which raw candidate occupies each visual slot.
+      if (_IsVPickPlaceholder(
+              candidates[map.visual_to_raw[(size_t)tab]].text))
+        continue;
+      for (int candidate_slot = columns; candidate_slot < count;
+           ++candidate_slot) {
+        if (!_IsVPickPlaceholder(
+                candidates[map.visual_to_raw[(size_t)candidate_slot]].text))
+          continue;
+        std::swap(map.visual_to_raw[(size_t)tab],
+                  map.visual_to_raw[(size_t)candidate_slot]);
+        break;
+      }
+    }
+  }
+
+  for (int visual = 0; visual < count; ++visual) {
+    const int raw = map.visual_to_raw[(size_t)visual];
+    if (raw >= 0 && raw < count) {
+      map.raw_to_visual[(size_t)raw] = visual;
+      map.selectable_visual[(size_t)visual] =
+          (candidates && !_IsVPickPlaceholder(candidates[raw].text)) ? 1 : 0;
+    }
+  }
+  return map;
+}
+
 // [vpick] 当前激活的大栏（option vpick_cat0..3，第一个为 true 的下标；全灭时按 0）。
 // 与 vmenu_core.lua 的 pick_cat 同一套读法。
 static int _PickGetCat(RimeApi* api, RimeSessionId session_id) {
@@ -659,34 +733,51 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
           v_grid_digits) {
         RIME_STRUCT(RimeContext, ctx);
         if (rime_api->get_context(session_id, &ctx)) {
-          const int current = ctx.menu.highlighted_candidate_index;
+          const bool is_vpick = _VPickCode(input_str.c_str());
+          const int current_raw = ctx.menu.highlighted_candidate_index;
           const int count = ctx.menu.num_candidates;
+          const VPickCandidateIndexMap candidate_map =
+              is_vpick ? _BuildVPickCandidateIndexMap(ctx, kPickTabs)
+                       : VPickCandidateIndexMap();
+          const int current_visual =
+              is_vpick ? candidate_map.VisualFromRaw(current_raw) : current_raw;
           rime_api->free_context(&ctx);
           // [vmenu-grid] 列数与前端一致：v 功能菜单 4 列，普通打字 9 列。
           const int cols =
               _VMenuCols(rime_api, session_id, input_str.c_str());
-          // [vpick] 大栏行（第 0 行）的数字键不选候选：
-          //   1-4 = 切换到对应大栏（与 ←/→ 同一套语义），5-9 落在占位空格上直接吞掉，
-          //   否则「常用字符」这四个字会被当成候选提交进文档。
-          if (_VPickCode(input_str.c_str()) && current >= 0 && current < 9) {
+          // [vpick] 标签/候选行号以视觉位置为准，Rime 选择接口仍接收 raw index。
+          //   1-4 = 切换对应大栏，5-9 位于保留格时直接吞掉。
+          if (is_vpick && current_visual >= 0 && current_visual < 9) {
             if (digit <= 3) {
               _PickActivate(session_id, digit);
-              HighlightCandidateOnCurrentPage((size_t)digit, ipc_id, eat);
+              const int tab_raw = candidate_map.RawFromVisual(digit);
+              if (tab_raw >= 0)
+                HighlightCandidateOnCurrentPage((size_t)tab_raw, ipc_id, eat);
+              else {
+                _Respond(ipc_id, eat);
+                _UpdateUI(ipc_id);
+              }
               m_active_session = ipc_id;
             }
             return TRUE;
           }
-          const int row = (current > 0) ? (current / cols) : 0;
-          const int target = row * cols + digit;
-          if (target < count) {
-            DLOG(INFO) << "vmenu-grid: digit " << (digit + 1) << " -> row " << row
-                       << ", select " << target << " (highlight was " << current
-                       << ")";
-            SelectCandidateOnCurrentPage((size_t)target, ipc_id);
-            _Respond(ipc_id, eat);
-            _UpdateUI(ipc_id);
-            m_active_session = ipc_id;
-            return TRUE;
+          const int row = (current_visual > 0) ? (current_visual / cols) : 0;
+          const int target_visual = row * cols + digit;
+          if (target_visual < count) {
+            const int target_raw = is_vpick
+                                       ? candidate_map.RawFromVisual(target_visual)
+                                       : target_visual;
+            if (target_raw >= 0) {
+              DLOG(INFO) << "vmenu-grid: digit " << (digit + 1) << " -> row " << row
+                         << ", select visual " << target_visual << " (raw "
+                         << target_raw << ", highlight was raw " << current_raw
+                         << ", visual " << current_visual << ")";
+              SelectCandidateOnCurrentPage((size_t)target_raw, ipc_id);
+              _Respond(ipc_id, eat);
+              _UpdateUI(ipc_id);
+              m_active_session = ipc_id;
+              return TRUE;
+            }
           }
         }
       }
@@ -725,38 +816,42 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
     if (kDown || kUp || kLeft || kRight || kSpace || kReturn || kPageFwd ||
         kPageBack) {
       RIME_STRUCT(RimeContext, pctx);
-      int current = -1;
+      int current_raw = -1;
+      int current_visual = -1;
       int count = 0;
+      VPickCandidateIndexMap candidate_map;
       if (rime_api->get_context(session_id, &pctx)) {
-        current = pctx.menu.highlighted_candidate_index;
+        current_raw = pctx.menu.highlighted_candidate_index;
         count = pctx.menu.num_candidates;
+        candidate_map = _BuildVPickCandidateIndexMap(pctx, kPickTabs);
+        current_visual = candidate_map.VisualFromRaw(current_raw);
         rime_api->free_context(&pctx);
       }
-      const bool on_tab = (current >= 0 && current < 9);
-      // 大栏格下标（0..3）：4..8 是占位，就近归到 3（鼠标 hover 才可能停上去）
-      const int tab = (current < 4) ? current : 3;
+      // The vpick layout has reserved visual slots 4..8.  Classify and
+      // navigate in visual coordinates; convert back to raw only at the API boundary.
+      const bool on_tab = (current_visual >= 0 && current_visual < 9);
+      const int tab = (current_visual >= 0 && current_visual < 4) ? current_visual : 3;
 
       // --- 空格 / 回车 ---
       if (kSpace || kReturn) {
-        if (current >= 0 && current < 9) {
+        if (on_tab) {
           // 大栏上 = 切换大栏（占位格吞掉，绝不把「常用字符」写进文档）
-          if (current < 4) {
-            _PickActivate(session_id, current);
-            HighlightCandidateOnCurrentPage((size_t)current, ipc_id, eat);
+          if (current_visual < 4) {
+            _PickActivate(session_id, current_visual);
+            HighlightCandidateOnCurrentPage((size_t)current_visual, ipc_id, eat);
             m_active_session = ipc_id;
           }
           return TRUE;
         }
         // 小栏：直接「选中当前高亮格」= 上屏该符号并关窗。
-        // ★ 不能 return FALSE：ProcessKeyEvent 返回 FALSE = 把键交给**应用程序**，
-        //   rime（含 Lua 的 space/Return 分支）根本不会被调用 —— 实测空格和回车
-        //   原样敲进了记事本（文档变成 " \r\n"）。要交回 rime 必须自己调
-        //   process_key；而 select_candidate_on_current_page 本身就是「确认高亮
-        //   候选」，语义正好，还少一次 Lua 往返。
-        rime_api->select_candidate_on_current_page(session_id, current);
-        _Respond(ipc_id, eat);
-        _UpdateUI(ipc_id);
-        m_active_session = ipc_id;
+        // current_raw is the engine index; it is intentionally not remapped here.
+        if (current_raw >= 0 && current_raw < count) {
+          rime_api->select_candidate_on_current_page(session_id,
+                                                     (size_t)current_raw);
+          _Respond(ipc_id, eat);
+          _UpdateUI(ipc_id);
+          m_active_session = ipc_id;
+        }
         return TRUE;
       }
 
@@ -770,10 +865,9 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
           m_active_session = ipc_id;
           return TRUE;
         }
-        target = current - 1;
+        target = current_visual - 1;
         // 「撞到边界就换行」：current == 9 时再往左就出了小栏 —— 上一行正是大栏行，
         // 落回当前大栏格（4..8 是占位空格，键盘永远停不上去，直接归到 vpick_cat*）。
-        // current >= 10 时 target >= 9，永远走不到这个分支。
         if (target < 9) target = _PickGetCat(rime_api, session_id);
       } else if (kRight) {
         if (on_tab) {
@@ -783,14 +877,14 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
           m_active_session = ipc_id;
           return TRUE;
         }
-        target = current + 1;
+        target = current_visual + 1;
         if (target >= count) return TRUE;  // 小栏最后一格：吞掉
       } else if (kDown) {
         if (on_tab) {
-          target = 9 + (current % 4);  // 下键去小栏选择（同列往下）
+          target = 9 + (current_visual % 4);  // 下键去小栏选择（同列往下）
           if (target >= count) return TRUE;
         } else {
-          target = current + 9;
+          target = current_visual + 9;
           if (target >= count) page_fwd = true;  // 小栏最后一行：整页下翻
         }
       } else if (kUp) {
@@ -802,40 +896,49 @@ BOOL RimeWithWeaselHandler::ProcessKeyEvent(KeyEvent keyEvent,
           m_active_session = ipc_id;
           return TRUE;
         }
-        if (current < 18)
+        if (current_visual < 18)
           target = _PickGetCat(rime_api, session_id);  // 小栏第一行 ↑ = 回到当前大栏
         else
-          target = current - 9;
+          target = current_visual - 9;
       }
 
+
       if (page_fwd || kPageFwd || kPageBack) {
-        // 整页翻（+ / - 或小栏最后一行 ↓）：键交给 rime（Lua 的 pick 分支按
-        // 36 个/页整屏翻），翻完把光标放回原处：大栏回原格，小栏回同列第一行。
+        // 整页翻：保存视觉槽位，翻页后从新菜单重新建立 visual↔raw 映射。
         Bool handled = rime_api->process_key(
             session_id, keyEvent.keycode, expand_ibus_modifier(keyEvent.mask));
-        int restore = -1;
-        if (current >= 0 && current < 9)
-          restore = tab;
-        else if (current >= 9)
-          restore = 9 + (current % 9);
+        int restore_visual = -1;
+        if (current_visual >= 0 && current_visual < 9)
+          restore_visual = tab;
+        else if (current_visual >= 9)
+          restore_visual = 9 + (current_visual % 9);
         RIME_STRUCT(RimeContext, pctx2);
         if (rime_api->get_context(session_id, &pctx2)) {
           const int cnt = pctx2.menu.num_candidates;
+          const VPickCandidateIndexMap next_map =
+              _BuildVPickCandidateIndexMap(pctx2, kPickTabs);
+          if (restore_visual >= cnt) restore_visual = cnt - 1;
+          const int restore_raw = next_map.RawFromVisual(restore_visual);
           rime_api->free_context(&pctx2);
-          if (restore >= cnt) restore = cnt - 1;
-          if (restore >= 0 && cnt > 0)
-            rime_api->highlight_candidate_on_current_page(session_id,
-                                                          (size_t)restore);
+          if (restore_raw >= 0 && cnt > 0 &&
+              next_map.IsSelectableVisual(restore_visual))
+            rime_api->highlight_candidate_on_current_page(
+                session_id, (size_t)restore_raw);
         }
         _Respond(ipc_id, eat);
         _UpdateUI(ipc_id);
         m_active_session = ipc_id;
         return TRUE;
       }
+
       if (target >= 0 && target < count) {
-        HighlightCandidateOnCurrentPage((size_t)target, ipc_id, eat);
-        m_active_session = ipc_id;
-        return TRUE;
+        const int target_raw = candidate_map.RawFromVisual(target);
+        if (target_raw >= 0 && candidate_map.IsSelectableVisual(target)) {
+          HighlightCandidateOnCurrentPage((size_t)target_raw, ipc_id, eat);
+          m_active_session = ipc_id;
+          return TRUE;
+        }
+        return TRUE;  // placeholder/invalid visual cell: consume, never highlight it
       }
       if (kLeft || kRight || kUp || kDown) return TRUE;  // 越界：吞掉，别动输入行光标
       return FALSE;
@@ -1078,17 +1181,38 @@ void RimeWithWeaselHandler::SelectCandidateOnCurrentPage(
   // 否则点一下「常用字符」就把这四个字提交进了文档。
   // ★ 9+ 是小栏格子：必须放行到下面的 select（数字键选格走的也是这条路，
   //   以前 >=4 一律吞掉，导致小栏里按数字键没有任何反应）。
-  const char* pick_input = rime_api->get_input(session_id);
-  if (_VPickCode(pick_input)) {
-    if (index < 9) {
+  const char* pick_input_ptr = rime_api->get_input(session_id);
+  const std::string pick_input = pick_input_ptr ? pick_input_ptr : "";
+  if (_VPickCode(pick_input.c_str())) {
+    RIME_STRUCT(RimeContext, pick_context);
+    if (rime_api->get_context(session_id, &pick_context)) {
+      const VPickCandidateIndexMap candidate_map =
+          _BuildVPickCandidateIndexMap(pick_context, kPickTabs);
+      const int visual = index < candidate_map.raw_to_visual.size()
+                             ? candidate_map.VisualFromRaw((int)index)
+                             : -1;
+      rime_api->free_context(&pick_context);
+      if (visual < 0) return;
+      if (visual < 9) {
+        if (visual < 4) {
+          // Category slots stay raw 0..3; keep the engine callback raw.
+          _PickActivate(session_id, visual);
+          const int tab_raw = candidate_map.RawFromVisual(visual);
+          if (tab_raw >= 0)
+            rime_api->highlight_candidate_on_current_page(session_id,
+                                                          (size_t)tab_raw);
+        }
+        return;  // visual slots 4..8 are reserved placeholders; never commit them.
+      }
+      if (!candidate_map.IsSelectableVisual(visual)) return;
+      // The UI callback supplied a raw index; visual>=9 means this is a small-grid item.
+    } else if (index < 9) {
+      // If the current menu is unavailable, fail closed for legacy reserved indices.
       if (index < 4) {
-        // 切大栏 + 把高亮放回该大栏（set_option 重翻译会把高亮重置到第 0 格）。
-        // 这里**不**调 _Respond：本路径没有 eat（空 std::function 调用会抛异常），
-        // 客户端点完会补一个 VK_SELECT 键，走 ProcessKeyEvent 正常回数据。
         _PickActivate(session_id, (int)index);
         rime_api->highlight_candidate_on_current_page(session_id, index);
       }
-      return;  // 4-8 是占位空格：什么都不做，绝不 select 上屏
+      return;
     }
   }
   rime_api->select_candidate_on_current_page(session_id, index);

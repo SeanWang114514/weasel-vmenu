@@ -272,13 +272,17 @@ LRESULT WeaselPanel::OnLeftClickedUp(UINT uMsg,
   ptimer = 0;
   {
     // select by click
-    CRect rect = m_layout->GetCandidateRect((int)m_ctx.cinfo.highlighted);
-    if (rect.IsRectEmpty()) {  // [vmenu-grid] 无高亮格：当作没点到，别撑大空 rect
+    const int visual_highlight =
+        m_layout->VisualIndexFromCandidate(m_ctx.cinfo.highlighted);
+    CRect rect(0, 0, 0, 0);
+    if (visual_highlight >= 0)
+      rect = m_layout->GetCandidateRect(visual_highlight);
+    if (visual_highlight < 0 || rect.IsRectEmpty()) {  // [vmenu-grid] 无高亮格：当作没点到，别撑大空 rect
       bHandled = true;
       return 0;
     }
     if (m_istorepos)
-      rect.OffsetRect(0, m_offsetys[m_ctx.cinfo.highlighted]);
+      rect.OffsetRect(0, m_offsetys[visual_highlight]);
     rect.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
                      DPI_SCALE(m_style.hilite_padding_y));
     if (rect.PtInRect(point)) {
@@ -311,12 +315,18 @@ LRESULT WeaselPanel::OnLeftClickedDown(UINT uMsg,
 
   // capture
   if (m_style.click_to_capture) {
-    CRect recth = m_layout->GetCandidateRect((int)m_ctx.cinfo.highlighted);
-    const bool hl_missing = recth.IsRectEmpty();  // [vmenu-grid] 无高亮格：不当作命中
-    if (m_istorepos)
-      recth.OffsetRect(0, m_offsetys[m_ctx.cinfo.highlighted]);
-    recth.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
-                      DPI_SCALE(m_style.hilite_padding_y));
+    const int visual_highlight =
+        m_layout->VisualIndexFromCandidate(m_ctx.cinfo.highlighted);
+    CRect recth(0, 0, 0, 0);
+    if (visual_highlight >= 0)
+      recth = m_layout->GetCandidateRect(visual_highlight);
+    const bool hl_missing = visual_highlight < 0 || recth.IsRectEmpty();  // [vmenu-grid] 无高亮格：不当作命中
+    if (!hl_missing) {
+      if (m_istorepos)
+        recth.OffsetRect(0, m_offsetys[visual_highlight]);
+      recth.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
+                        DPI_SCALE(m_style.hilite_padding_y));
+    }
     // capture widow
     if (!hl_missing && recth.PtInRect(point))
       _CaptureRect(recth);
@@ -395,10 +405,15 @@ LRESULT WeaselPanel::OnLeftClickedDown(UINT uMsg,
                        DPI_SCALE(m_style.hilite_padding_y));
       if (rect.PtInRect(point)) {
         bar_scale_ = 0.8f;
-        // modify highlighted
-        if (i != m_ctx.cinfo.highlighted) {
-          if (_UICallback)
-            _UICallback(NULL, &i, NULL, NULL);
+        // modify highlighted; hit-test slots are visual, callbacks stay raw.
+        const int visual_highlight =
+            m_layout->VisualIndexFromCandidate(m_ctx.cinfo.highlighted);
+        if (static_cast<int>(i) != visual_highlight) {
+          const int raw = m_layout->CandidateIndexFromVisual(static_cast<int>(i));
+          if (_UICallback && raw >= 0) {
+            size_t raw_index = static_cast<size_t>(raw);
+            _UICallback(NULL, &raw_index, NULL, NULL);
+          }
         } else {
           RedrawWindow();
         }
@@ -456,11 +471,16 @@ LRESULT WeaselPanel::OnMouseMove(UINT uMsg,
     rect.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
                      DPI_SCALE(m_style.hilite_padding_y));
     if (rect.PtInRect(point)) {
-      if (i != m_ctx.cinfo.highlighted) {
+      const int visual_highlight =
+          m_layout->VisualIndexFromCandidate(m_ctx.cinfo.highlighted);
+      if (static_cast<int>(i) != visual_highlight) {
         if (m_style.hover_type == UIStyle::HoverType::HILITE) {
-          if (_UICallback)
-            _UICallback(NULL, &i, NULL, NULL);
-        } else if (m_hoverIndex != i) {
+          const int raw = m_layout->CandidateIndexFromVisual(static_cast<int>(i));
+          if (_UICallback && raw >= 0) {
+            size_t raw_index = static_cast<size_t>(raw);
+            _UICallback(NULL, &raw_index, NULL, NULL);
+          }
+        } else if (m_hoverIndex != static_cast<int>(i)) {
           m_hoverIndex = static_cast<int>(i);
           InvalidateRect(&rcw, true);
         }
@@ -746,6 +766,8 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
   const std::vector<Text>& candidates(m_ctx.cinfo.candies);
   const std::vector<Text>& comments(m_ctx.cinfo.comments);
   const std::vector<Text>& labels(m_ctx.cinfo.labels);
+  const int visual_highlight =
+      m_layout->VisualIndexFromCandidate(m_ctx.cinfo.highlighted);
   // prevent all text format nullptr
   if (pDWR->pTextFormat.Get() == nullptr &&
       pDWR->pLabelTextFormat.Get() == nullptr &&
@@ -763,7 +785,7 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
     // if candidate_shadow_color not transparent, draw candidate shadow first
     if (COLORNOTTRANSPARENT(m_style.candidate_shadow_color)) {
       for (auto i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
-        if (i == m_ctx.cinfo.highlighted || i == m_hoverIndex)
+        if (static_cast<int>(i) == visual_highlight || i == m_hoverIndex)
           continue;  // draw non hilited candidates only
         rect = m_layout->GetCandidateRect((int)i);
         // [vmenu-grid] 被裁列的格子 rect=(0,0,0,0)：跳过。否则 InflateRect 会把空
@@ -786,7 +808,7 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
     if ((COLORNOTTRANSPARENT(m_style.candidate_back_color) ||
          COLORNOTTRANSPARENT(m_style.candidate_border_color))) {
       for (auto i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
-        if (i == m_ctx.cinfo.highlighted || i == m_hoverIndex)
+        if (static_cast<int>(i) == visual_highlight || i == m_hoverIndex)
           continue;
         rect = m_layout->GetCandidateRect((int)i);
         // [vmenu-grid] 被裁列的格子 rect=(0,0,0,0)：跳过。否则 InflateRect 会把空
@@ -826,13 +848,14 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
       }
     }
     // draw highlighted background and shadow
-    if (!m_layout->GetHighlightRect().IsRectEmpty()) {
+    if (!m_layout->GetHighlightRect().IsRectEmpty() &&
+        visual_highlight >= 0 && visual_highlight < m_candidateCount) {
       rect = m_layout->GetHighlightRect();
       bool markSt = bar_scale_ == 1.0 || (!m_style.mark_text.empty());
-      IsToRoundStruct rd = m_layout->GetRoundInfo(m_ctx.cinfo.highlighted);
+      IsToRoundStruct rd = m_layout->GetRoundInfo(visual_highlight);
       if (m_istorepos) {
-        rect.OffsetRect(0, m_offsetys[m_ctx.cinfo.highlighted]);
-        ReconfigRoundInfo(rd, m_ctx.cinfo.highlighted, m_candidateCount);
+        rect.OffsetRect(0, m_offsetys[visual_highlight]);
+        ReconfigRoundInfo(rd, visual_highlight, m_candidateCount);
       }
       rect.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
                        DPI_SCALE(m_style.hilite_padding_y));
@@ -880,7 +903,7 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
     // begin draw candidate texts
     int label_text_color, candidate_text_color, comment_text_color;
     for (auto i = 0; i < m_candidateCount && i < MAX_CANDIDATES_COUNT; ++i) {
-      if (i == m_ctx.cinfo.highlighted || i == m_hoverIndex) {
+      if (static_cast<int>(i) == visual_highlight || i == m_hoverIndex) {
         label_text_color = m_style.hilited_label_text_color;
         candidate_text_color = m_style.hilited_candidate_text_color;
         comment_text_color = m_style.hilited_comment_text_color;
@@ -894,16 +917,23 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
           labels, (int)i, m_style.label_text_format.c_str());
       if (!label.empty()) {
         rect = m_layout->GetCandidateLabelRect((int)i);
-        if (m_istorepos)
-          rect.OffsetRect(0, m_offsetys[i]);
         // [vmenu-grid] 被裁列的格子 rect=(0,0,0,0)：不画，否则序号会被画到窗口左上角
-        if (!rect.IsRectEmpty())
+        if (!rect.IsRectEmpty()) {
+          if (m_istorepos)
+            rect.OffsetRect(0, m_offsetys[i]);
           _TextOut(rect, label.c_str(), label.length(), label_text_color,
                    labeltxtFormat.Get());
+        }
       }
-      // Draw text
-      std::wstring text = candidates.at(i).str;
-      std::wstring comment = comments.at(i).str;
+      // Draw text; the layout slot is visual, while candidate vectors are raw.
+      const int raw = m_layout->CandidateIndexFromVisual(static_cast<int>(i));
+      if (raw < 0 || static_cast<size_t>(raw) >= candidates.size())
+        continue;
+      std::wstring text = candidates.at(static_cast<size_t>(raw)).str;
+      std::wstring comment =
+          (static_cast<size_t>(raw) < comments.size())
+              ? comments.at(static_cast<size_t>(raw)).str
+              : std::wstring();
       // [vmenu-fuzzy] 内联拼音标注：把「词 / 灰色小拼音」分段画进词矩形，
       // 带协议的候选不再画词尾注释；不是协议的注释（v 菜单、反查等）走原路径。
       std::vector<vmenu_annot::Seg> annot_segs;
@@ -915,7 +945,7 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
         //   之外的浅色背景上 —— 就是概率出现的「残影/错位」。这里判 left/right 都为 0
         //   而不是 IsRectEmpty：格宽被压到 0 的合法窄格（画「…」兜底，left>0）要保留。
         const bool trimmed_cell = (rect.left == 0 && rect.right == 0);
-        if (m_istorepos)
+        if (!trimmed_cell && m_istorepos)
           rect.OffsetRect(0, m_offsetys[i]);
         if (trimmed_cell) {
           // 被裁掉的格子：不画
@@ -959,12 +989,13 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
       if (!annot && !comment.empty() &&
           COLORNOTTRANSPARENT(comment_text_color)) {
         rect = m_layout->GetCandidateCommentRect((int)i);
-        if (m_istorepos)
-          rect.OffsetRect(0, m_offsetys[i]);
         // [vmenu-grid] 被裁列的格子 rect=(0,0,0,0)：不画（同上）
-        if (!rect.IsRectEmpty())
+        if (!rect.IsRectEmpty()) {
+          if (m_istorepos)
+            rect.OffsetRect(0, m_offsetys[i]);
           _TextOut(rect, comment.c_str(), comment.length(), comment_text_color,
                    commenttxtFormat.Get(), true);
+        }
       }
       drawn = true;
     }
@@ -975,10 +1006,11 @@ bool WeaselPanel::_DrawCandidates(CDCHandle& dc, bool back) {
         CRect rc = m_layout->GetHighlightRect();
         // [vmenu-grid] 没有高亮格（无候选 / 极端裁列）时不画 mark，避免空 rect 被
         //   InflateRect 撑到窗口左上角；mark 是文本通道最后一步，直接返回即可。
-        if (rc.IsRectEmpty())
+        if (rc.IsRectEmpty() || visual_highlight < 0 ||
+            visual_highlight >= m_candidateCount)
           return drawn;
         if (m_istorepos)
-          rc.OffsetRect(0, m_offsetys[m_ctx.cinfo.highlighted]);
+          rc.OffsetRect(0, m_offsetys[visual_highlight]);
         rc.InflateRect(DPI_SCALE(m_style.hilite_padding_x),
                        DPI_SCALE(m_style.hilite_padding_y));
         int vgap = m_layout->mark_height
@@ -1342,7 +1374,15 @@ void WeaselPanel::_TextOut(const CRect& rc,
     offsety += omt.top;
 
   if (pDWR->pTextLayout != NULL) {
+    // DirectWrite ink can overhang a constrained layout (fallback glyphs and
+    // antialiasing included). Clip in the same render-target coordinates as
+    // the layout rect so a run cannot bleed into the next candidate cell.
+    pDWR->pRenderTarget->PushAxisAlignedClip(
+        D2D1::RectF((FLOAT)rc.left, (FLOAT)rc.top, (FLOAT)rc.right,
+                    (FLOAT)rc.bottom),
+        D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     pDWR->DrawTextLayoutAt({offsetx, offsety});
+    pDWR->pRenderTarget->PopAxisAlignedClip();
 #if 0
     D2D1_RECT_F rectf =  D2D1::RectF(offsetx, offsety, offsetx + rc.Width(), offsety + rc.Height());
     pDWR->DrawRect(&rectf);

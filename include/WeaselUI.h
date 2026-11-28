@@ -151,6 +151,32 @@ class DirectWriteResources {
     pRenderTarget->DrawTextLayout(point, pTextLayout.Get(), pBrush.Get(),
                                   D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
   }
+  // [vmenu-clip] Hard-clip drawing to the given rect (DIP coordinates of the
+  // DC render target). Glyph overhang / antialiasing / font fallback can make
+  // DirectWrite ink spill past the layout width, bleeding into the neighbouring
+  // grid cell; a push/pop axis-aligned clip guarantees the cell boundary.
+  // Scoped via RAII so the clip is popped even if drawing throws.
+  class ScopedClip {
+   public:
+    ScopedClip(const ComPtr<ID2D1DCRenderTarget>& rt,
+               const D2D1_RECT_F& rect)
+        : rt_(rt.Get()), ok_(false) {
+      if (rt_) {
+        rt_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        ok_ = true;
+      }
+    }
+    ~ScopedClip() {
+      if (ok_ && rt_)
+        rt_->PopAxisAlignedClip();
+    }
+    ScopedClip(const ScopedClip&) = delete;
+    ScopedClip& operator=(const ScopedClip&) = delete;
+
+   private:
+    ID2D1DCRenderTarget* rt_;
+    bool ok_;
+  };
   HRESULT CreateBrush(const D2D1_COLOR_F& color) {
     return pRenderTarget->CreateSolidColorBrush(
         color, pBrush.ReleaseAndGetAddressOf());

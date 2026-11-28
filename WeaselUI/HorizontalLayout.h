@@ -11,6 +11,8 @@ class HorizontalLayout : public StandardLayout {
                    PDWR pDWR)
       : StandardLayout(style, context, status, pDWR) {}
   virtual void DoLayout(CDCHandle dc, PDWR pDWR = NULL);
+  int CandidateIndexFromVisual(int visual) const override;
+  int VisualIndexFromCandidate(int raw) const override;
   // [vmenu-grid] 候选序号改走「标签槽」：标签槽是水平布局里唯一排在候选词**左侧**的
   // 位置，而且这里能拿到高亮下标（this->id），可以随 ↑↓←→ 重新编号。
   virtual std::wstring GetLabelText(const std::vector<Text>& labels,
@@ -38,5 +40,9 @@ class HorizontalLayout : public StandardLayout {
   //       用户要求「这个也最好不要显示序号」）。
   // 与 cols_per_row_ 同理，用 mutable 缓存上一帧 DoLayout 收到的值。
   mutable int grid_seq_mode_ = 1;
+
+  // UI-local visual-slot <-> engine candidate-index mapping. Rebuilt by every DoLayout.
+  mutable std::vector<int> visual_to_raw_;
+  mutable std::vector<int> raw_to_visual_;
 };
 };  // namespace weasel

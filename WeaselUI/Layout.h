@@ -72,6 +72,15 @@ class Layout {
   virtual void DoLayout(CDCHandle dc, PDWR pDWR = NULL) = 0;
   /* All points in this class is based on the content area */
   /* The top-left corner of the content area is always (0, 0) */
+  // Candidate geometry is addressed by visual slot. Engine/TSF callbacks keep raw indices.
+  // Layouts without a visual remap use the identity mapping.
+  virtual int CandidateIndexFromVisual(int visual) const {
+    return (visual >= 0 && visual < candidates_count) ? visual : -1;
+  }
+  virtual int VisualIndexFromCandidate(int raw) const {
+    return (raw >= 0 && raw < candidates_count) ? raw : -1;
+  }
+
   virtual CSize GetContentSize() const = 0;
   virtual CRect GetPreeditRect() const = 0;
   virtual CRect GetAuxiliaryRect() const = 0;

@@ -4,6 +4,26 @@
 
 using namespace weasel;
 
+int HorizontalLayout::CandidateIndexFromVisual(int visual) const {
+  if (visual < 0 || visual >= candidates_count)
+    return -1;
+  if (visual_to_raw_.size() == static_cast<size_t>(candidates_count)) {
+    const int raw = visual_to_raw_[visual];
+    return (raw >= 0 && raw < candidates_count) ? raw : -1;
+  }
+  return visual;
+}
+
+int HorizontalLayout::VisualIndexFromCandidate(int raw) const {
+  if (raw < 0 || raw >= candidates_count)
+    return -1;
+  if (raw_to_visual_.size() == static_cast<size_t>(candidates_count)) {
+    const int visual = raw_to_visual_[raw];
+    return (visual >= 0 && visual < candidates_count) ? visual : -1;
+  }
+  return raw;
+}
+
 // [vmenu-grid] 候选序号：画在「当前高亮那一行」每个候选的**前面**。
 //
 // 为什么必须放在标签槽：
@@ -40,7 +60,8 @@ std::wstring HorizontalLayout::GetLabelText(const std::vector<Text>& labels,
       return L"  ";
     return std::to_wstring(id + 1) + L" ";
   }
-  const int hl_row = this->id / cols;
+  const int visual_highlight = VisualIndexFromCandidate(this->id);
+  const int hl_row = visual_highlight >= 0 ? visual_highlight / cols : -1;
   // [vpick] grid_2d = 3：符号面板（v5）—— 与 1 同样按「行 × 列」画序号，
   //   但第 1 行是「大栏」：只有前 4 格（4 个大栏）编号 1-4，5-9 是占位空格，
   //   画上序号就是一排没用的数字，所以返回两个空格（与「数字+空格」等宽，
@@ -285,10 +306,11 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
               candidates.at(idx).str.find(L'\u200B') != std::wstring::npos);
     };
     for (int t = n_tabs; t < cols_per_row && t < candidates_count; ++t) {
-      if (is_ph(t))
+      // Earlier swaps change which raw candidate occupies each visual slot.
+      if (is_ph(vpick_remap[t]))
         continue;  // 本来就是占位，不用动
       for (int k = cols_per_row; k < candidates_count; ++k) {
-        if (!is_ph(k))
+        if (!is_ph(vpick_remap[k]))
           continue;
         std::swap(vpick_remap[t], vpick_remap[k]);
         vpick_has_remap = true;
@@ -296,6 +318,19 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
       }
     }
   }
+
+  // Keep the final visual-slot -> raw-candidate mapping for hit testing and
+  // for converting the engine's raw highlighted index to layout geometry.
+  visual_to_raw_.resize(candidates_count);
+  raw_to_visual_.assign(candidates_count, -1);
+  for (int pos = 0; pos < candidates_count; ++pos) {
+    const int raw = vpick_src(pos);
+    visual_to_raw_[pos] =
+        (raw >= 0 && raw < candidates_count) ? raw : -1;
+    if (visual_to_raw_[pos] >= 0)
+      raw_to_visual_[visual_to_raw_[pos]] = pos;
+  }
+  const int visual_highlight = VisualIndexFromCandidate(id);
 
   if (candidates_count) {
     w = offsetX + real_margin_x;
@@ -340,8 +375,8 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
                         pDWR->pTextFormat, pDWR, &size);
           cw += size.cx * textFontValid;
           bool cmtOk =
-              (i == id && (_style.hilited_comment_text_color & 0xff000000)) ||
-              (i != id && (_style.comment_text_color & 0xff000000));
+              (i == visual_highlight && (_style.hilited_comment_text_color & 0xff000000)) ||
+              (i != visual_highlight && (_style.comment_text_color & 0xff000000));
           if (!comments.at(src).str.empty() && cmtFontValid && cmtOk) {
             GetTextSizeDW(comments.at(src).str, comments.at(src).str.length(),
                           pDWR->pCommentTextFormat, pDWR, &size);
@@ -403,8 +438,9 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
           if (visible_tabs >= draw_tab_cells)
             break;
           // 零宽占位（U+200B）与空串都不是大栏
-          if (candidates.at(t).str.empty() ||
-              candidates.at(t).str.find(L'\u200B') != std::wstring::npos)
+          const int src = vpick_src(t);
+          if (src < 0 || src >= candidates_count || candidates.at(src).str.empty() ||
+              candidates.at(src).str.find(L'\u200B') != std::wstring::npos)
             continue;
           w2 = max(w2, cand_widths[t]);
           ++visible_tabs;
@@ -486,8 +522,8 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
     //   选词失去焦点提示），那一格的 rect 又是 (0,0,0,0)，文字会被画到窗口左上角
     //   形成概率出现的「残影/错位」。所以高亮落到尾列时宁可这一行略宽，
     //   也要把高亮所在的那一列画出来（最多也就多放 1 格）。
-    if (id >= 0 && id < candidates_count)
-      draw_cols = max(draw_cols, (id % kGridCols) + 1);
+    if (visual_highlight >= 0 && visual_highlight < candidates_count)
+      draw_cols = max(draw_cols, (visual_highlight % kGridCols) + 1);
     // [vmenu-hug] 统一列宽只在展开态启用。
     if (!grid_uniform)
       grid_uniform = !static_menu && grid_multi_row && col_width > 0;
@@ -540,14 +576,14 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
       //   这里提前回退，下面的换行块算出的 ofx 就变成 0，行高/行数统计不受影响。
       if (grid_multi_row && i > 0 && (i % cols_per_row) == 0) {
         w = offsetX + real_margin_x +
-            ((i == id && !grid_multi_row) ? base_offset : 0);
+            ((i == visual_highlight && !grid_multi_row) ? base_offset : 0);
         // 行首**不再**加列间距：加了以后行首格会比第 1 行右移 22px，
         // 后面换行块又会把 offsetX 记成 -22，注释列就会跟着错开一格间距。
       } else if (i > 0)
         w += _style.candidate_spacing;
       // [vmenu-grid] 等宽网格不给高亮格加 base_offset：高亮块本来就是整格，
       //   加了会让那一格的文字比其他格右移几个像素，「严格对齐」就破了。
-      if (id == i && !grid_uniform)
+      if (visual_highlight == i && !grid_uniform)
         w += base_offset;
       /* Label */
       // [vmenu-grid] 网格态用统一序号槽宽（见上面的 grid_label_w 注释）。
@@ -592,8 +628,8 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
       // [vmenu-fixed] 注释要在**放候选词之前**量出来：固定格宽下注释右对齐到格子右缘，
       //   候选词只能用「注释左边」为止的那段宽度，超出部分由 DirectWrite 画成「…」。
       bool cmtFontNotTrans =
-          (i == id && (_style.hilited_comment_text_color & 0xff000000)) ||
-          (i != id && (_style.comment_text_color & 0xff000000));
+          (i == visual_highlight && (_style.hilited_comment_text_color & 0xff000000)) ||
+          (i != visual_highlight && (_style.comment_text_color & 0xff000000));
       // [vmenu-fuzzy] 带内联标注协议的候选：词尾不再画注释（整段已被词内拼音消费）。
       const bool cmt_drawn =
           (!annot && !comments.at(vpick_src(i)).str.empty() && cmtFontValid &&
@@ -666,7 +702,7 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
           max_width_of_rows =
               max(max_width_of_rows, _candidateCommentRects[i - 1].right);
         w = offsetX + real_margin_x +
-            ((i == id && !grid_multi_row) ? base_offset : 0);
+            ((i == visual_highlight && !grid_multi_row) ? base_offset : 0);
         int ofx = w - _candidateLabelRects[i].left;
         int ofy = height_of_rows[row_cnt] + _style.candidate_spacing;
         // offset rects to next row
@@ -732,7 +768,7 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
         _candidateRects[i].SetRectEmpty();
         continue;
       }
-      int base_left = (i == id) ? _candidateLabelRects[i].left - base_offset
+      int base_left = (i == visual_highlight) ? _candidateLabelRects[i].left - base_offset
                                 : _candidateLabelRects[i].left;
       if (grid_uniform) {
         // [vmenu-grid] 高亮块 = 完整一格（等宽），所有格子的选中块大小一致
@@ -915,7 +951,10 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
       _candidateCommentRects[t].SetRectEmpty();
     }
   }
-  _highlightRect = _candidateRects[id];
+  _highlightRect.SetRectEmpty();
+  if (visual_highlight >= 0 && visual_highlight < candidates_count &&
+      !_candidateRects[visual_highlight].IsRectEmpty())
+    _highlightRect = _candidateRects[visual_highlight];
   UpdateStatusIconLayout(&width, &height);
   _contentSize.SetSize(width + offsetX, height + 2 * offsetY);
   _contentRect.SetRect(0, 0, _contentSize.cx, _contentSize.cy);
@@ -960,7 +999,10 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
           _candidateCommentRects[t].OffsetRect(dx, 0);
         }
         // 高亮块在上面（630 行）已经按**移动前**的 rect 赋过值了，这里要重算一次。
-        _highlightRect = _candidateRects[id];
+        _highlightRect.SetRectEmpty();
+        if (visual_highlight >= 0 && visual_highlight < candidates_count &&
+            !_candidateRects[visual_highlight].IsRectEmpty())
+          _highlightRect = _candidateRects[visual_highlight];
       }
     }
   }
@@ -968,8 +1010,9 @@ void HorizontalLayout::DoLayout(CDCHandle dc, PDWR pDWR) {
   // [vmenu-grid-mark] 等宽网格的候选文字从格子左缘开始绘制，不能沿用自然宽度
   // 布局的 base_offset；否则高亮标记会和第一项文字重叠。把高亮背景向左扩出
   // mark_gap，标记就位于格子外侧，而候选文字与其它列仍保持严格对齐。
-  if (grid_uniform && id >= 0 && id < candidates_count && mark_gap > 0 &&
-      !_candidateRects[id].IsRectEmpty()) {
+  if (grid_uniform && visual_highlight >= 0 &&
+      visual_highlight < candidates_count && mark_gap > 0 &&
+      !_candidateRects[visual_highlight].IsRectEmpty()) {
     _highlightRect.left -= mark_gap;
   }
 
