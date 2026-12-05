@@ -26,7 +26,7 @@ TSF DLL 注册到安装目录，不复制到 System32，避免与现役 Weasel �
 ## 构建
 
 分支 `wenshu-standalone` 推送后触发 `.github/workflows/build-weasel.yml`（name `build-wenshu-ime`），发布 `wenshu-ime-binaries.zip`。
-本机无 MSVC/ATL，编译在 GitHub Actions 完成。
+本机无 MSVC/ATL，编译在 GitHub Actions 完成。仓库自带 vc143 Boost 静态库与 librime import lib，CI 跳过这两项最耗时的编译，只编 Weasel 可执行文件。
 `rime.dll` 使用已验证的本地构建（`D:\VibeCoding\nova-rime-build`），不采用 CI 里不带 nova-lm 的 rime.dll。
 
 ## 打包与安装

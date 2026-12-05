@@ -98,7 +98,10 @@ jobs:
           echo "BOOST_ROOT=$dst" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: 编译 Boost 静态库（b2 多套工具集重试 + CMake 兜底）
-        run: pwsh -NoProfile -File ci/build-boost.ps1
+        run: |
+          $lib = Join-Path $env:GITHUB_WORKSPACE 'deps\boost_1_84_0\stage\lib\libboost_thread-vc143-mt-s-x64-1_84.lib'
+          if (Test-Path $lib) { Write-Host '仓库已自带 vc143 Boost 静态库，跳过编译'; exit 0 }
+          pwsh -NoProfile -File ci/build-boost.ps1
       - name: 修正 Boost 库的工具集标记（vc142 -> vc143）
         run: |
           # 换成 v145 工具集后，Boost 的自动链接头按编译器版本请求 -vc143- 名字，
@@ -133,7 +136,10 @@ jobs:
       - name: 编译 librime + Weasel
         run: |
           if (Test-Path prepare.log) { Get-Content prepare.log | Out-File build-output.log -Append -Encoding utf8 }
-          cmd /c ".\build.bat data opencc rime weasel >> build-output.log 2>&1"
+          # librime 的 import lib 已随仓库提供（lib64/rime.lib、lib/rime.lib），
+          # 不再重编 librime；rime.dll 用本地已验证含 GPT-2 的版本单独打包。
+          if (-not (Test-Path 'lib64\rime.lib') -or -not (Test-Path 'lib\rime.lib')) { throw '缺少 librime import lib' }
+          cmd /c ".\build.bat data opencc weasel >> build-output.log 2>&1"
           $bc = $LASTEXITCODE
           Write-Host "===== build.bat 退出码: $bc ====="
           Get-Content build-output.log -Tail 120
