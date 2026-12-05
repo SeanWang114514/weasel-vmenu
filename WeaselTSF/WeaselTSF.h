@@ -143,7 +143,8 @@ class WeaselTSF : public ITfTextInputProcessorEx,
                                           _In_ ITfContext* pContext);
   BOOL _SetCompositionDisplayAttributes(TfEditCookie ec,
                                         _In_ ITfContext* pContext,
-                                        ITfRange* pRangeComposition);
+                                        ITfRange* pRangeComposition,
+                                        bool suppress_underline = false);
   BOOL _InitDisplayAttributeGuidAtom();
 
   com_ptr<ITfThreadMgr> _GetThreadMgr() { return _pThreadMgr; }
