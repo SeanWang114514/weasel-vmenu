@@ -66,7 +66,7 @@ Get-ChildItem (Join-Path $userSeed 'lua') -Recurse -Filter '*.lua' | ForEach-Obj
 
 # 5. 安装脚本
 $scripts = 'D:\VibeCoding\wenshu-package\scripts'
-foreach ($n in @('安装文枢输入法.bat','install.ps1','uninstall.ps1','README.txt')) {
+foreach ($n in @('安装文枢输入法.bat','install.ps1','uninstall.ps1','README.txt','verify-install.bat','verify-install.ps1')) {
   Copy-Item (Join-Path $scripts $n) (Join-Path $stage $n) -Force
 }
 

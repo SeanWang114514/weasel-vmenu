@@ -38,11 +38,11 @@ TSF DLL 注册到安装目录，不复制到 System32，避免与现役 Weasel �
 | 项 | 值 |
 |---|---|
 | 文件 | `D:\VibeCoding\wenshu-package\out\WenshuIME-1.0.0.zip` |
-| 大小 | 148,889,743 字节（约 142 MiB） |
-| SHA-256 | `77A1A33F8FCC3A2DE189E13351F02FF4644606A8BFDDAC466F31BD81BCE7C8BD` |
+| 大小 | 148,891,042 字节（约 142 MiB） |
+| SHA-256 | `A00DDC1D9DF3903D6D03860CF57DA61CC3C0A5E91FC18ACCB73AA59D83B087A0` |
 | CI 二进制 | release `wenshu-28` / `wenshu-ime-binaries.zip` |
 
-安装：解压后右键 `安装文枢输入法.bat` → 以管理员身份运行；安装后到 Windows 语言设置中添加「文枢」键盘。首次部署会编译 Rime 配置并加载 111 MB GPT-2 模型。
+安装：解压后右键 `安装文枢输入法.bat` → 以管理员身份运行；安装后到 Windows 语言设置中添加「文枢」键盘。首次部署会编译 Rime 配置并加载 111 MB GPT-2 模型。安装包内附 `verify-install.bat`，可运行后把自检输出贴回用于排障。
 
 包内已脱敏：语音 API Key 清空，不含用户词典、日志、备份；Lua 中 Windows 侧 `/Rime/` 路径已改为 `/Wenshu/`（仅保留 ibus 分支的 `/rime/`）。
 
