@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
 $programFiles = ${env:ProgramFiles}
 if ([Environment]::Is64BitOperatingSystem -and ${env:ProgramFiles(x86)}) { $programFiles = ${env:ProgramFiles} }
@@ -46,16 +46,35 @@ New-Item -Path $imeKey -Force | Out-Null
 New-ItemProperty -Path $imeKey -Name 'RimeUserDir' -Value $userDir -PropertyType String -Force | Out-Null
 New-ItemProperty -Path $imeKey -Name 'Hant' -Value 0 -PropertyType DWord -Force | Out-Null
 
+function Invoke-Native {
+  param([string]$Exe, [string]$Arguments, [int]$TimeoutSec = 300)
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $Exe
+  $psi.Arguments = $Arguments
+  $psi.WorkingDirectory = Split-Path $Exe
+  $psi.UseShellExecute = $false
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
+    try { $proc.Kill() } catch {}
+    throw "超时: $Exe $Arguments"
+  }
+  return $proc.ExitCode
+}
+
 Write-Host '注册 TSF 输入法...'
 $setup = Join-Path $dest 'WenshuSetup.exe'
-$p = Start-Process -FilePath $setup -ArgumentList '/s' -WorkingDirectory $dest -PassThru -Wait
-if ($p.ExitCode -ne 0) { throw "WenshuSetup 注册失败，退出码 $($p.ExitCode)" }
+$code = Invoke-Native $setup '/s'
+if ($code -ne 0) { throw "WenshuSetup 注册失败，退出码 $code" }
+
+# WenshuSetup 会读旧 RimeUserDir 再写回；注册后强制纠正一次，避免沿用到旧目录
+New-ItemProperty -Path $imeKey -Name 'RimeUserDir' -Value $userDir -PropertyType String -Force | Out-Null
+New-ItemProperty -Path $imeKey -Name 'Hant' -Value 0 -PropertyType DWord -Force | Out-Null
 
 Write-Host '部署 Rime 配置与 GPT-2 模型...'
 $deployer = Join-Path $dest 'WenshuDeployer.exe'
 if (Test-Path $deployer) {
-  $p2 = Start-Process -FilePath $deployer -ArgumentList '/deploy' -WorkingDirectory $dest -PassThru -Wait
-  if ($p2.ExitCode -ne 0) { Write-Warning "WenshuDeployer 退出码 $($p2.ExitCode)，可稍后手动部署" }
+  $code2 = Invoke-Native $deployer '/deploy'
+  if ($code2 -ne 0) { Write-Warning "WenshuDeployer 退出码 $code2，可稍后手动部署" }
 }
 
 Write-Host '启动文枢输入法服务...'
