@@ -283,8 +283,14 @@ STDAPI CInlinePreeditEditSession::DoEditSession(TfEditCookie ec) {
     }
   }
 
+  // 纯数字 composition：不画下划线，让数字看起来像已上屏的普通文本；
+  // 拼音/汉字 preedit 仍保留下划线，避免丢失「正在输入」的视觉提示。
+  const bool digits_only =
+      !preedit.empty() &&
+      preedit.find_first_not_of(L"0123456789") == std::wstring::npos;
   _pTextService->_SetCompositionDisplayAttributes(ec, _pContext,
-                                                  pRangeComposition);
+                                                  pRangeComposition,
+                                                  digits_only);
 
   /* Set caret */
   LONG cch;

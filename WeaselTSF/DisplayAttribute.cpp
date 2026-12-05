@@ -21,9 +21,11 @@ void WeaselTSF::_ClearCompositionDisplayAttributes(TfEditCookie ec,
   pRangeComposition->Release();
 }
 
-BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
-                                                 _In_ ITfContext* pContext,
-                                                 ITfRange* pRangeComposition) {
+BOOL WeaselTSF::_SetCompositionDisplayAttributes(
+    TfEditCookie ec,
+    _In_ ITfContext* pContext,
+    ITfRange* pRangeComposition,
+    bool suppress_underline) {
   ITfProperty* pDisplayAttributeProperty = nullptr;
   HRESULT hr = S_OK;
 
@@ -37,11 +39,18 @@ BOOL WeaselTSF::_SetCompositionDisplayAttributes(TfEditCookie ec,
 
   if (SUCCEEDED(pContext->GetProperty(GUID_PROP_ATTRIBUTE,
                                       &pDisplayAttributeProperty))) {
-    VARIANT var;
-    var.vt = VT_I4;  // we're going to set a TfGuidAtom
-    var.lVal = _gaDisplayAttributeInput;
+    if (suppress_underline) {
+      // 数字串不画 TSF 的输入下划线：清掉属性后应用按普通文本渲染，
+      // 看起来就是已经上屏的数字；composition 仍然存在，Enter 仍可交给
+      // num_live_proc.lua 决定是选词还是放行换行。
+      hr = pDisplayAttributeProperty->Clear(ec, pRangeComposition);
+    } else {
+      VARIANT var;
+      var.vt = VT_I4;  // we're going to set a TfGuidAtom
+      var.lVal = _gaDisplayAttributeInput;
 
-    hr = pDisplayAttributeProperty->SetValue(ec, pRangeComposition, &var);
+      hr = pDisplayAttributeProperty->SetValue(ec, pRangeComposition, &var);
+    }
 
     pDisplayAttributeProperty->Release();
   }
