@@ -3,14 +3,15 @@ param(
   [string]$RimeDll = 'D:\VibeCoding\nova-rime-build\out\src\librime\dist\lib\rime.dll',
   [string]$InstallRoot = 'D:\软件\小狼毫输入法改版\weasel-0.17.4',
   [string]$UserRoot = (Join-Path $env:APPDATA 'Rime'),
-  [string]$OutDir = 'D:\VibeCoding\wenshu-package\out'
+  [string]$OutDir = 'D:\VibeCoding\wenshu-package\out',
+  [string]$Version = '1.0.2'
 )
 $ErrorActionPreference = 'Stop'
 
 if (-not (Test-Path $BinZip)) { throw "找不到 CI 二进制包: $BinZip" }
 if (-not (Test-Path $RimeDll)) { throw "找不到 rime.dll: $RimeDll" }
 
-$stage = Join-Path $OutDir 'WenshuIME-1.0.0'
+$stage = Join-Path $OutDir "WenshuIME-$Version"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
@@ -71,7 +72,7 @@ foreach ($n in @('安装文枢输入法.bat','install.ps1','uninstall.ps1','READ
 }
 
 # 6. 打包
-$zip = Join-Path $OutDir 'WenshuIME-1.0.0.zip'
+$zip = Join-Path $OutDir "WenshuIME-$Version.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal -Force
 
