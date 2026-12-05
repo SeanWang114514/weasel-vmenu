@@ -138,8 +138,8 @@ const GridCfg& _GridCfgCached() {
 //   vmenu-debug.log 是 lua 侧写的，lua 与 C++ 各自 open/write/close，
 //   分开写避免两边同时追加造成内容交错。
 //
-// 拿到用户目录：优先环境变量 RIME_USER_DATA_DIR，其次读注册表里 Weasel 的
-// RimeUserDir，最后回落到 WeaselServer.exe 所在目录。全都失败就静默放弃
+// 拿到用户目录：优先环境变量 RIME_USER_DATA_DIR，其次读注册表里 Wenshu 的
+// RimeUserDir，最后回落到 WenshuServer.exe 所在目录。全都失败就静默放弃
 // （诊断代码绝不能影响输入）。
 inline void _UpPageTrace(int page, int col, int restore, int count) {
   try {
@@ -147,7 +147,7 @@ inline void _UpPageTrace(int page, int col, int restore, int count) {
     DWORD n = GetEnvironmentVariableW(L"RIME_USER_DATA_DIR", dir, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) {
       HKEY hk = nullptr;
-      if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Rime\\Weasel", 0,
+      if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Wenshu\\IME", 0,
                         KEY_READ, &hk) == ERROR_SUCCESS) {
         DWORD cb = sizeof(dir);
         DWORD type = 0;
@@ -215,7 +215,7 @@ static void CleanOldLogs() {
   time_t now = time(NULL);
   strftime(ymd, sizeof(ymd), ".%Y%m%d", localtime(&now));
   std::string today(ymd);
-  const std::string app_name = "rime.weasel";
+  const std::string app_name = "rime.wenshu";
   std::string dir = WeaselLogPath().string();
   if (!fs::exists(fs::path(dir)))
     return;
@@ -306,7 +306,7 @@ void RimeWithWeaselHandler::_Setup() {
   weasel_traits.distribution_name = distribution_name.c_str();
   weasel_traits.distribution_code_name = WEASEL_CODE_NAME;
   weasel_traits.distribution_version = WEASEL_VERSION;
-  weasel_traits.app_name = "rime.weasel";
+  weasel_traits.app_name = "rime.wenshu";
   std::string log_dir = WeaselLogPath().u8string();
   weasel_traits.log_dir = log_dir.c_str();
   rime_api->setup(&weasel_traits);
@@ -1412,7 +1412,7 @@ void RimeWithWeaselHandler::OnUpdateUI(std::function<void()> const& cb) {
 }
 
 bool RimeWithWeaselHandler::_IsDeployerRunning() {
-  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WeaselDeployerMutex");
+  HANDLE hMutex = CreateMutex(NULL, TRUE, L"WenshuDeployerMutex");
   bool deployer_detected = hMutex && GetLastError() == ERROR_ALREADY_EXISTS;
   if (hMutex) {
     CloseHandle(hMutex);
@@ -1595,14 +1595,14 @@ bool RimeWithWeaselHandler::_ShowMessage(Context& ctx, Status& status) {
     else if (m_message_value == "failure") {
       if (GetThreadUILanguage() ==
           MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL))
-        tips = L"有錯誤，請查看日誌 %TEMP%\\rime.weasel\\rime.weasel.*.INFO";
+        tips = L"有錯誤，請查看日誌 %TEMP%\\rime.wenshu\\rime.wenshu.*.INFO";
       else if (GetThreadUILanguage() ==
                MAKELANGID(LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED))
-        tips = L"有错误，请查看日志 %TEMP%\\rime.weasel\\rime.weasel.*.INFO";
+        tips = L"有错误，请查看日志 %TEMP%\\rime.wenshu\\rime.wenshu.*.INFO";
       else
         tips =
             L"There is an error, please check the logs "
-            L"%TEMP%\\rime.weasel\\rime.weasel.*.INFO";
+            L"%TEMP%\\rime.wenshu\\rime.wenshu.*.INFO";
     }
   } else if (m_message_type == "schema") {
     tips = /*L"【" + */ status.schema_name /* + L"】"*/;

@@ -31,7 +31,7 @@ HKL FindIME(LANGID langid) {
         ret = RegQueryValueExW(hSubKey, L"Ime File", NULL, &type, (LPBYTE)data,
                                &size);
         if (ret == ERROR_SUCCESS && type == REG_SZ &&
-            _wcsicmp(data, L"weasel.ime") == 0)
+            _wcsicmp(data, L"wenshu.ime") == 0)
           hKL = (HKL)id;
       }
       RegCloseKey(hSubKey);
@@ -80,7 +80,7 @@ BOOL RegisterProfiles() {
   const auto hkl_hant = FindIME(TEXTSERVICE_LANGID_HANT);
   CHECK_HR(register_profile(TEXTSERVICE_LANGID_HANS, hkl_hans, hansEnable));
   CHECK_HR(register_profile(TEXTSERVICE_LANGID_HANT, hkl_hant, hantEnable));
-  // WeaselIME not support these languages, so HKL is NULL
+  // WenshuIME not support these languages, so HKL is NULL
   CHECK_HR(register_profile(TEXTSERVICE_LANGID_HONGKONG, NULL, false));
   CHECK_HR(register_profile(TEXTSERVICE_LANGID_MACAU, NULL, false));
   CHECK_HR(register_profile(TEXTSERVICE_LANGID_SINGAPORE, NULL, false));
@@ -215,14 +215,14 @@ BOOL RegisterServer() {
 #ifdef _M_ARM64
       {
         // On ARM64 we use ARM64X redirection DLL.
-        // When loaded, weasel.dll will be redirected to weaselARM64.dll on
-        // ARM64 processes, and weaselx64.dll on x64 processes.
+        // When loaded, wenshu.dll will be redirected to wenshuARM64.dll on
+        // ARM64 processes, and wenshux64.dll on x64 processes.
         //
         // But GetModuleFileNameA will return the actual loaded DLL name aka
-        // weaselARM64.dll Rewrite the path to point to the redirector.
+        // wenshuARM64.dll Rewrite the path to point to the redirector.
 
         char wrapperPath[MAX_PATH];
-        StringCbCatA(achFileName, MAX_PATH, "\\..\\weasel.dll");
+        StringCbCatA(achFileName, MAX_PATH, "\\..\\wenshu.dll");
         GetFullPathNameA(achFileName, MAX_PATH, wrapperPath, NULL);
         memcpy(achFileName, wrapperPath, MAX_PATH);
       }

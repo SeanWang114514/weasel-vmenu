@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include <string>
 #include <vector>
 #include <msctf.h>
@@ -8,34 +8,34 @@
 #include <WeaselUtility.h>
 #include "InstallOptionsDlg.h"
 
-// {A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}
+// {5FF6AD10-5FCD-4B90-9B5F-F4FF59DCB59E}
 static const GUID c_clsidTextService = {
-    0xa3f4cded,
-    0xb1e9,
-    0x41ee,
-    {0x9c, 0xa6, 0x7b, 0x4d, 0xd, 0xe6, 0xcb, 0xa}};
+    0x5ff6ad10,
+    0x5fcd,
+    0x4b90,
+    {0x9b, 0x5f, 0xf4, 0xff, 0x59, 0xdc, 0xb5, 0x9e}};
 
-// {3D02CAB6-2B8E-4781-BA20-1C9267529467}
+// {F57D0ADD-4DEC-4AAA-8566-B9ED0DADDE14}
 static const GUID c_guidProfile = {
-    0x3d02cab6,
-    0x2b8e,
-    0x4781,
-    {0xba, 0x20, 0x1c, 0x92, 0x67, 0x52, 0x94, 0x67}};
+    0xf57d0add,
+    0x4dec,
+    0x4aaa,
+    {0x85, 0x66, 0xb9, 0xed, 0x0d, 0xad, 0xde, 0x14}};
 
 // if in the future, option hant is extended, maybe a function to generate this
 // info is required
 #define PSZTITLE_HANS                                                     \
-  L"0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-" \
-  L"1C9267529467}"
+  L"0804:{5FF6AD10-5FCD-4B90-9B5F-F4FF59DCB59E}{F57D0ADD-4DEC-4AAA-8566-" \
+  L"B9ED0DADDE14}"
 #define PSZTITLE_HANT                                                     \
-  L"0404:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-" \
-  L"1C9267529467}"
+  L"0404:{5FF6AD10-5FCD-4B90-9B5F-F4FF59DCB59E}{F57D0ADD-4DEC-4AAA-8566-" \
+  L"B9ED0DADDE14}"
 #define ILOT_UNINSTALL 0x00000001
 typedef HRESULT(WINAPI* PTF_INSTALLLAYOUTORTIP)(LPCWSTR psz, DWORD dwFlags);
 
 #define WEASEL_WER_KEY                            \
   L"SOFTWARE\\Microsoft\\Windows\\Windows Error " \
-  L"Reporting\\LocalDumps\\WeaselServer.exe"
+  L"Reporting\\LocalDumps\\WenshuServer.exe"
 
 BOOL copy_file(const std::wstring& src, const std::wstring& dest) {
   BOOL ret = CopyFile(src.c_str(), dest.c_str(), FALSE);
@@ -126,7 +126,7 @@ int install_ime_file(std::wstring& srcPath,
   WCHAR path[MAX_PATH];
   GetModuleFileNameW(GetModuleHandle(NULL), path, _countof(path));
 
-  std::wstring srcFileName = L"weasel";
+  std::wstring srcFileName = L"wenshu";
 
   srcFileName += ext;
   WCHAR drive[_MAX_DRIVE];
@@ -135,11 +135,33 @@ int install_ime_file(std::wstring& srcPath,
                 0);
   srcPath = std::wstring(drive) + dir + srcFileName;
 
-  GetSystemDirectoryW(path, _countof(path));
-  std::wstring destPath = std::wstring(path) + L"\\weasel" + ext;
-
   int retval = 0;
-  // 复制 .dll/.ime 到系统目录
+  // TSF DLL 留在安装目录，注册到安装路径；旧版 .ime 仍需复制到系统目录。
+  if (ext == L".dll") {
+    retval += func(srcPath, true, false, false, hant, silent);
+    if (is_wow64()) {
+      PVOID OldValue = NULL;
+      if (Wow64DisableWow64FsRedirection(&OldValue) == FALSE) {
+        MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERRCANCELFSREDIRECT,
+                              IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
+        return 1;
+      }
+      std::wstring srcPathX64 = srcPath;
+      ireplace_last(srcPathX64, ext, L"x64" + ext);
+      retval += func(srcPathX64, true, true, false, hant, silent);
+      if (Wow64RevertWow64FsRedirection(OldValue) == FALSE) {
+        MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERRRECOVERFSREDIRECT,
+                              IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
+        return 1;
+      }
+    }
+    return retval;
+  }
+
+  GetSystemDirectoryW(path, _countof(path));
+  std::wstring destPath = std::wstring(path) + L"\\wenshu" + ext;
+
+  // 复制 .ime 到系统目录
   if (!copy_file(srcPath, destPath)) {
     MSG_NOT_SILENT_ID_CAP(silent, destPath.c_str(), IDS_STR_INSTALL_FAILED,
                           MB_ICONERROR | MB_OK);
@@ -168,7 +190,7 @@ int install_ime_file(std::wstring& srcPath,
         std::wstring srcPathARM32 = srcPath;
         ireplace_last(srcPathARM32, ext, L"ARM" + ext);
 
-        std::wstring destPathARM32 = std::wstring(sysarm32) + L"\\weasel" + ext;
+        std::wstring destPathARM32 = std::wstring(sysarm32) + L"\\wenshu" + ext;
         if (!copy_file(srcPathARM32, destPathARM32)) {
           MSG_NOT_SILENT_ID_CAP(silent, destPathARM32.c_str(),
                                 IDS_STR_INSTALL_FAILED, MB_ICONERROR | MB_OK);
@@ -178,9 +200,9 @@ int install_ime_file(std::wstring& srcPath,
       }
 
       // Then install the ARM64 (and x64) version.
-      // On ARM64 weasel.dll(ime) is an ARM64X redirection DLL (weaselARM64X).
-      // When loaded, it will be redirected to weaselARM64.dll(ime) on ARM64
-      // processes, and weaselx64.dll(ime) on x64 processes. So we need a total
+      // On ARM64 wenshu.dll(ime) is an ARM64X redirection DLL (wenshuARM64X).
+      // When loaded, it will be redirected to wenshuARM64.dll(ime) on ARM64
+      // processes, and wenshux64.dll(ime) on x64 processes. So we need a total
       // of three files.
 
       std::wstring srcPathX64 = srcPath;
@@ -203,9 +225,9 @@ int install_ime_file(std::wstring& srcPath,
         return 1;
       }
 
-      // Since weaselARM64X is just a redirector we don't have separate
+      // Since wenshuARM64X is just a redirector we don't have separate
       // HANS and HANT variants.
-      srcPath = std::wstring(drive) + dir + L"weaselARM64X" + ext;
+      srcPath = std::wstring(drive) + dir + L"wenshuARM64X" + ext;
     } else {
       ireplace_last(srcPath, ext, L"x64" + ext);
     }
@@ -229,10 +251,41 @@ int uninstall_ime_file(const std::wstring& ext,
                        bool silent,
                        ime_register_func func) {
   int retval = 0;
+
+  if (ext == L".dll") {
+    // TSF DLL 在安装目录，只注销，不删除文件（由卸载程序处理）。
+    WCHAR path[MAX_PATH];
+    GetModuleFileNameW(GetModuleHandle(NULL), path, _countof(path));
+    WCHAR drive[_MAX_DRIVE];
+    WCHAR dir[_MAX_DIR];
+    _wsplitpath_s(path, drive, _countof(drive), dir, _countof(dir), NULL, 0,
+                  NULL, 0);
+    std::wstring dllPath = std::wstring(drive) + dir + L"wenshu" + ext;
+    retval += func(dllPath, false, false, false, false, silent);
+    if (is_wow64()) {
+      PVOID OldValue = NULL;
+      if (Wow64DisableWow64FsRedirection(&OldValue) == FALSE) {
+        MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERRCANCELFSREDIRECT,
+                              IDS_STR_UNINSTALL_FAILED, MB_ICONERROR | MB_OK);
+        return 1;
+      }
+      std::wstring dllPathX64 = dllPath;
+      ireplace_last(dllPathX64, ext, L"x64" + ext);
+      retval += func(dllPathX64, false, true, false, false, silent);
+      if (Wow64RevertWow64FsRedirection(OldValue) == FALSE) {
+        MSG_NOT_SILENT_BY_IDS(silent, IDS_STR_ERRRECOVERFSREDIRECT,
+                              IDS_STR_UNINSTALL_FAILED, MB_ICONERROR | MB_OK);
+        return 1;
+      }
+    }
+    return retval;
+  }
+
+  // 旧版 .ime 仍在系统目录。
   WCHAR path[MAX_PATH];
   GetSystemDirectoryW(path, _countof(path));
   std::wstring imePath(path);
-  imePath += L"\\weasel" + ext;
+  imePath += L"\\wenshu" + ext;
   retval += func(imePath, false, false, false, false, silent);
   delete_file(imePath);
   if (is_wow64()) {
@@ -247,7 +300,7 @@ int uninstall_ime_file(const std::wstring& ext,
     if (is_arm64_machine()) {
       WCHAR sysarm32[MAX_PATH];
       if (get_wow_arm32_system_dir(sysarm32, _countof(sysarm32)) > 0) {
-        std::wstring imePathARM32 = std::wstring(sysarm32) + L"\\weasel" + ext;
+        std::wstring imePathARM32 = std::wstring(sysarm32) + L"\\wenshu" + ext;
         retval += func(imePathARM32, false, true, true, false, silent);
         delete_file(imePathARM32);
       }
@@ -306,7 +359,7 @@ int register_ime(const std::wstring& ime_path,
             ret = RegQueryValueEx(hSubKey, L"Ime File", NULL, &type,
                                   (LPBYTE)imeFile, &len);
             if (ret = ERROR_SUCCESS) {
-              if (_wcsicmp(imeFile, L"weasel.ime") == 0) {
+              if (_wcsicmp(imeFile, L"wenshu.ime") == 0) {
                 hKL = (HKL)k;  // already there
               }
             }
@@ -315,7 +368,7 @@ int register_ime(const std::wstring& ime_path,
             // found a spare number to register
             ret = RegCreateKey(hKey, hkl_str, &hSubKey);
             if (ret == ERROR_SUCCESS) {
-              const WCHAR ime_file[] = L"weasel.ime";
+              const WCHAR ime_file[] = L"wenshu.ime";
               RegSetValueEx(hSubKey, L"Ime File", 0, REG_SZ, (LPBYTE)ime_file,
                             sizeof(ime_file));
               const WCHAR layout_file[] = L"kbdus.dll";
@@ -400,8 +453,8 @@ int register_ime(const std::wstring& ime_path,
       if (ret != ERROR_SUCCESS)
         continue;
 
-      // 小狼毫?
-      if (_wcsicmp(imeFile, L"weasel.ime") == 0) {
+      // 文枢?
+      if (_wcsicmp(imeFile, L"wenshu.ime") == 0) {
         DWORD value;
         swscanf_s(subKey, L"%x", &value);
         UnloadKeyboardLayout((HKL)value);
@@ -568,7 +621,7 @@ int install(bool hant, bool silent, bool old_ime_support) {
     return 1;
   }
 
-  const std::wstring executable = L"WeaselServer.exe";
+  const std::wstring executable = L"WenshuServer.exe";
   ret = SetRegKeyValue(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, L"ServerExecutable",
                        executable.c_str(), REG_SZ);
   if (FAILED(HRESULT_FROM_WIN32(ret))) {
@@ -623,7 +676,7 @@ int uninstall(bool silent) {
   // 注销输入法
   int retval = 0;
 
-  const WCHAR KEY[] = L"Software\\Rime\\Weasel";
+  const WCHAR KEY[] = L"Software\\Wenshu\\IME";
   HKEY hKey;
   LSTATUS ret = RegOpenKey(HKEY_CURRENT_USER, KEY, &hKey);
   if (ret == ERROR_SUCCESS) {
@@ -658,7 +711,7 @@ int uninstall(bool silent) {
 
   // delete WER register,
   // "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\Windows Error
-  // Reporting\\LocalDumps\\WeaselServer.exe" no WOW64 redirect
+  // Reporting\\LocalDumps\\WenshuServer.exe" no WOW64 redirect
 
   auto flag_wow64 = is_wow64() ? KEY_WOW64_64KEY : 0;
   RegDeleteKeyEx(HKEY_LOCAL_MACHINE, WEASEL_WER_KEY, flag_wow64, 0);
@@ -672,10 +725,9 @@ int uninstall(bool silent) {
 }
 
 bool has_installed() {
-  WCHAR path[MAX_PATH];
-  GetSystemDirectory(path, _countof(path));
-  std::wstring sysPath(path);
-  DWORD attr = GetFileAttributesW((sysPath + L"\\weasel.dll").c_str());
-  return (attr != INVALID_FILE_ATTRIBUTES &&
-          !(attr & FILE_ATTRIBUTE_DIRECTORY));
+  // 安装程序会先复制 DLL 再调用 setup，不能按文件存在判断，否则会跳过 TSF 注册。
+  std::wstring root;
+  return RegGetStringValue(HKEY_LOCAL_MACHINE, WEASEL_REG_KEY, L"WeaselRoot",
+                           root) == ERROR_SUCCESS &&
+         !root.empty();
 }

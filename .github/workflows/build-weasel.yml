@@ -1,8 +1,8 @@
-name: build-weasel-grid
+name: build-wenshu-ime
 
 on:
   push:
-    branches: [weasel-grid-build]
+    branches: [wenshu-standalone]
   workflow_dispatch:
 
 permissions:
@@ -150,54 +150,42 @@ jobs:
             if (Test-Path $d) { echo "===== $d ====="; Get-ChildItem $d -Recurse -Include *.dll,*.exe,*.lib -ErrorAction SilentlyContinue | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host }
           }
 
-      - name: 打包 DLL 与日志
+      - name: 打包文枢可执行文件
         if: always()
         run: |
           if (-not (Test-Path build-output.log)) { 'no log' | Out-File build-output.log }
           $cut = (Get-Date).AddMinutes(-240)
-          $cand = @(Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -ErrorAction SilentlyContinue -Include weasel.dll,weaselx64.dll |
-                    Where-Object { $_.LastWriteTime -gt $cut -and $_.FullName -notmatch '\\test\\' })
-          Write-Host "== 新生成的小狼毫 DLL =="
-          $cand | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host
-          # 网格布局 + 方向键补丁编译进 WeaselServer.exe（它持有 UI host 和 RimeWithWeaselHandler），
-          # 所以必须一起打进发布包，否则只换两个 DLL 界面上什么都不会变。
-          # 注意：-Include 不带 -Recurse 时匹配不到任何子项（run#22 就栽在这），所以用 -Filter。
-          $srv = Get-ChildItem $env:GITHUB_WORKSPACE\output -File -Filter 'WeaselServer.exe' -ErrorAction SilentlyContinue |
+          $wanted = @('wenshu.dll','wenshux64.dll','WenshuServer.exe','WenshuDeployer.exe','WenshuSetup.exe')
+          $names = @()
+          foreach ($n in $wanted) {
+            $f = Get-ChildItem $env:GITHUB_WORKSPACE\output -Recurse -File -Filter $n -ErrorAction SilentlyContinue |
                  Where-Object { $_.LastWriteTime -gt $cut } | Select-Object -First 1
-          if (-not $srv) { $srv = Get-ChildItem $env:GITHUB_WORKSPACE -Recurse -File -ErrorAction SilentlyContinue -Include WeaselServer.exe | Where-Object { $_.LastWriteTime -gt $cut } | Select-Object -First 1 }
-          if ($srv) { Write-Host "== WeaselServer.exe =="; $srv | Select-Object FullName,Length,LastWriteTime | Format-Table -AutoSize | Out-String | Write-Host }
-          else { Write-Host "::warning::没找到新编的 WeaselServer.exe，包将只有 DLL（方向键/网格布局不会生效）" }
-          if ($cand.Count -ge 2) {
-            foreach ($f in $cand) { Copy-Item $f.FullName -Destination (Join-Path $env:GITHUB_WORKSPACE $f.Name) -Force }
-            $names = @($cand.Name | Sort-Object -Unique)
-            if ($srv) { Copy-Item $srv.FullName -Destination (Join-Path $env:GITHUB_WORKSPACE $srv.Name) -Force; $names += $srv.Name }
-            Compress-Archive -Path $names -DestinationPath weasel-grid-dlls.zip -Force
-            Get-Item weasel-grid-dlls.zip | Select-Object Name,Length
+            if ($f) {
+              Copy-Item $f.FullName -Destination (Join-Path $env:GITHUB_WORKSPACE $f.Name) -Force
+              $names += $f.Name
+              Write-Host "== 找到 $($f.Name) : $($f.FullName) =="
+            } else {
+              Write-Host "::warning::没找到新编的 $n"
+            }
+          }
+          if ($names.Count -gt 0) {
+            $names = $names | Sort-Object -Unique
+            Compress-Archive -Path $names -DestinationPath wenshu-ime-binaries.zip -Force
+            Get-Item wenshu-ime-binaries.zip | Select-Object Name,Length
           } else {
-            Write-Host "::warning::没编出 weasel*.dll，只发布构建日志供诊断"
+            Write-Host "::warning::没有可打包的文枢二进制，只发布构建日志供诊断"
           }
 
-      - name: 把构建日志提交回分支（固定 URL，便于直接下载；[skip ci] 防止循环触发）
-        if: always()
-        run: |
-          if (Test-Path build-output.log) { Copy-Item build-output.log ci-last-build.log -Force }
-          else { 'build-output.log 不存在' | Out-File ci-last-build.log -Encoding utf8 }
-          "===== run #${{ github.run_number }} / ${{ github.sha }} =====" | Out-File ci-last-build.log -Append -Encoding utf8
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
-          git add -f ci-last-build.log
-          git commit -m "CI build log [skip ci]" 2>$null
-          git push origin HEAD:weasel-grid-build
       - name: 发布（日志始终发布）
         if: always()
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: weasel-grid-${{ github.run_number }}
-          name: weasel-grid build ${{ github.run_number }}
+          tag_name: wenshu-${{ github.run_number }}
+          name: Wenshu IME build ${{ github.run_number }}
           body: |
-            小狼毫 0.17.4 + vmenu-grid 方向键补丁（GitHub Actions 编译）。
+            文枢输入法（独立 TSF，基于 Weasel/Rime，GitHub Actions 编译）。含 wenshu.dll / wenshux64.dll / WenshuServer.exe / WenshuDeployer.exe / WenshuSetup.exe。
             build-output.log：工具链探测 + build.bat 完整输出。
           files: |
             build-output.log
-            weasel-grid-dlls.zip
+            wenshu-ime-binaries.zip
           fail_on_unmatched_files: false
