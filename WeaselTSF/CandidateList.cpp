@@ -9,7 +9,12 @@ using namespace std;
 using namespace weasel;
 
 CCandidateList::CCandidateList(com_ptr<WeaselTSF> pTextService)
-    : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
+    : _ui(make_unique<UI>()),
+      _tsf(pTextService),
+      _pbShow(TRUE),
+      _inputPos{0, 0, 0, 0},
+      _statusSeen(false),
+      _lastAscii(false) {
   _cRef = 1;
 }
 
@@ -213,12 +218,34 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   /// In UWP, candidate window will only be shown
   /// if it is owned by active view window
   //_UpdateOwner();
+  // 中英/方案切换提示：TSF 侧原来在非组合状态直接 Show(FALSE)，服务端的
+  // _ShowMessage + ShowWithTimeout 只对 IMM32 生效，所以 Chrome/微信/Office
+  // 这类 TSF 程序里切中英文看不到那个状态图标。这里在客户端补上同样的提示：
+  // 发现 ascii_mode 或方案变化时，复用候选窗把 32x32 的中/英图标显示 1.2 秒。
+  const bool asciiChanged = _statusSeen && status.ascii_mode != _lastAscii;
+  const bool schemaChanged = _statusSeen && !status.schema_id.empty() &&
+                             !_lastSchema.empty() &&
+                             status.schema_id != _lastSchema;
+  const bool showTip = !status.composing && (asciiChanged || schemaChanged);
+  _statusSeen = true;
+  _lastAscii = status.ascii_mode;
+  _lastSchema = status.schema_id;
+  if (showTip) {
+    // 组合结束时 EndUI 已 Destroy 掉 UI 窗，先按当前样式重建，
+    // 否则 ShowWithTimeout 没有窗口可显示（Create 对已存在的窗口是空操作）。
+    _ui->style() = _style;
+    _ui->Create(_GetActiveWnd());
+    _ui->UpdateInputPosition(_inputPos);
+  }
+
   _ui->Update(ctx, status);
   if (_pbShow == FALSE)
     _UpdateUIElement();
 
   if (status.composing)
     Show(_pbShow);
+  else if (showTip)
+    _ui->ShowWithTimeout(1200);
   else
     Show(FALSE);
 }
@@ -228,6 +255,7 @@ void CCandidateList::UpdateStyle(const UIStyle& sty) {
 }
 
 void CCandidateList::UpdateInputPosition(RECT const& rc) {
+  _inputPos = rc;
   _ui->UpdateInputPosition(rc);
 }
 
