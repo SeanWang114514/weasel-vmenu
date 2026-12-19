@@ -408,17 +408,23 @@ void WeaselTSF::_UninitLanguageBar() {
 void WeaselTSF::_UpdateLanguageBar(weasel::Status stat) {
   if (!_pLangBarButton)
     return;
-  DWORD flags;
-  _GetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
-  if (stat.ascii_mode)
-    flags &= (~TF_CONVERSIONMODE_NATIVE);
-  else
-    flags |= TF_CONVERSIONMODE_NATIVE;
-  if (stat.full_shape)
-    flags |= TF_CONVERSIONMODE_FULLSHAPE;
-  else
-    flags &= (~TF_CONVERSIONMODE_FULLSHAPE);
-  _SetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+  DWORD flags = 0;
+  if (_GetCompartmentDWORD(flags,
+                           GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION) !=
+      S_OK) {
+    _pLangBarButton->UpdateWeaselStatus(stat);
+    return;
+  }
+
+  const DWORD current_flags = flags;
+  flags = weasel::tsf_mode::MergeConversionFlags(
+      flags, stat.ascii_mode != FALSE, stat.full_shape != FALSE);
+  if (weasel::tsf_mode::ConversionFlagsChanged(current_flags, flags)) {
+    const BOOL was_updating = _updatingLanguageBar;
+    _updatingLanguageBar = TRUE;
+    _SetCompartmentDWORD(flags, GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION);
+    _updatingLanguageBar = was_updating;
+  }
 
   _pLangBarButton->UpdateWeaselStatus(stat);
 }

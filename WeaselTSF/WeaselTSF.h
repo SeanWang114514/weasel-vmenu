@@ -1,9 +1,49 @@
 #pragma once
 
+// The pure mode-state helpers below are also built by the standalone
+// test/TestTsfModeState.cpp regression test without ATL or the IPC stack.
+#ifndef WEASEL_TSF_MODE_STATE_ONLY
 #include "Globals.h"
 #include <WeaselIPC.h>
 #include <WeaselIPCData.h>
+#endif
 
+namespace weasel {
+namespace tsf_mode {
+// A compartment change is also emitted when the IME reopens the keyboard.
+// Only a real close event may toggle the conversion mode.
+inline bool ShouldToggleOnOpenClose(BOOL keyboard_open) {
+  return keyboard_open == FALSE;
+}
+
+// Ignore the synchronous compartment callback caused by our own language-bar
+// write, otherwise that callback can pull an older IPC response over the
+// status currently being applied.
+inline bool ShouldHandleConversionChange(BOOL keyboard_open,
+                                         BOOL updating_language_bar) {
+  return keyboard_open && !updating_language_bar;
+}
+
+inline DWORD MergeConversionFlags(DWORD flags, bool ascii_mode,
+                                  bool full_shape) {
+  if (ascii_mode)
+    flags &= (~TF_CONVERSIONMODE_NATIVE);
+  else
+    flags |= TF_CONVERSIONMODE_NATIVE;
+  if (full_shape)
+    flags |= TF_CONVERSIONMODE_FULLSHAPE;
+  else
+    flags &= (~TF_CONVERSIONMODE_FULLSHAPE);
+  return flags;
+}
+
+inline bool ConversionFlagsChanged(DWORD before, DWORD after) {
+  return before != after;
+}
+}  // namespace tsf_mode
+}  // namespace weasel
+
+#ifndef WEASEL_TSF_MODE_STATE_ONLY
 class CCandidateList;
 class CLangBarItemButton;
 class CCompartmentEventSink;
@@ -234,4 +274,6 @@ class WeaselTSF : public ITfTextInputProcessorEx,
   BOOL _async_edit = false;
   BOOL _committed = false;
   BOOL _isToOpenClose = false;
+  BOOL _updatingLanguageBar = false;
 };
+#endif  // WEASEL_TSF_MODE_STATE_ONLY

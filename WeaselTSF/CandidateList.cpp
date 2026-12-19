@@ -218,10 +218,7 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   /// In UWP, candidate window will only be shown
   /// if it is owned by active view window
   //_UpdateOwner();
-  // 中英/方案切换提示：TSF 侧原来在非组合状态直接 Show(FALSE)，服务端的
-  // _ShowMessage + ShowWithTimeout 只对 IMM32 生效，所以 Chrome/微信/Office
-  // 这类 TSF 程序里切中英文看不到那个状态图标。这里在客户端补上同样的提示：
-  // 发现 ascii_mode 或方案变化时，复用候选窗把 32x32 的中/英图标显示 1.2 秒。
+  // Show the mode tip in the TSF client, using its current caret position.
   const bool asciiChanged = _statusSeen && status.ascii_mode != _lastAscii;
   const bool schemaChanged = _statusSeen && !status.schema_id.empty() &&
                              !_lastSchema.empty() &&
@@ -231,11 +228,12 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   _lastAscii = status.ascii_mode;
   _lastSchema = status.schema_id;
   if (showTip) {
-    // 组合结束时 EndUI 已 Destroy 掉 UI 窗，先按当前样式重建，
-    // 否则 ShowWithTimeout 没有窗口可显示（Create 对已存在的窗口是空操作）。
+    // EndUI may have destroyed the window; UI::Create must be idempotent.
     _ui->style() = _style;
-    _ui->Create(_GetActiveWnd());
-    _ui->UpdateInputPosition(_inputPos);
+    if (!_ui->Create(_GetActiveWnd()))
+      return;
+    if (_inputPos.bottom > _inputPos.top || _inputPos.right > _inputPos.left)
+      _ui->UpdateInputPosition(_inputPos);
   }
 
   _ui->Update(ctx, status);
@@ -246,11 +244,12 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
     Show(_pbShow);
   else if (showTip)
     _ui->ShowWithTimeout(1200);
-  else
+  else if (!_ui->IsCountingDown())
     Show(FALSE);
 }
 
 void CCandidateList::UpdateStyle(const UIStyle& sty) {
+  _style = sty;
   _ui->style() = sty;
 }
 
@@ -266,6 +265,9 @@ void CCandidateList::Destroy() {
 }
 
 void CCandidateList::DestroyAll() {
+  _statusSeen = false;
+  _lastSchema.clear();
+  _inputPos = {0, 0, 0, 0};
   // EndUI();
   Show(FALSE);
   _DisposeUIWindowAll();
@@ -287,8 +289,9 @@ HWND CCandidateList::_GetActiveWnd() {
   _pContextDocument = nullptr;
 
   if (pThreadMgr != nullptr && SUCCEEDED(pThreadMgr->GetFocus(&pDocumentMgr)) &&
-      SUCCEEDED(pDocumentMgr->GetTop(&pContext)) &&
-      SUCCEEDED(pContext->GetActiveView(&pContextView))) {
+      pDocumentMgr != nullptr && SUCCEEDED(pDocumentMgr->GetTop(&pContext)) &&
+      pContext != nullptr && SUCCEEDED(pContext->GetActiveView(&pContextView)) &&
+      pContextView != nullptr) {
     // Set current context
     _pContextDocument = pContext;
     pContextView->GetWnd(&w);

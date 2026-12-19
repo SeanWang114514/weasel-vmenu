@@ -4,6 +4,8 @@
 
 using namespace weasel;
 
+static constexpr const WCHAR* kTipOwner = L"Wenshu.StatusTipOwner";
+
 class weasel::UIImpl {
  public:
   WeaselPanel panel;
@@ -13,11 +15,8 @@ class weasel::UIImpl {
   void Refresh() {
     if (!panel.IsWindow())
       return;
-    if (timer) {
+    if (timer)
       Hide();
-      KillTimer(panel.m_hWnd, AUTOHIDE_TIMER);
-      timer = 0;
-    }
     panel.Refresh();
   }
   void Show();
@@ -30,11 +29,9 @@ class weasel::UIImpl {
                                _In_ UINT_PTR idEvent,
                                _In_ DWORD dwTime);
   static const int AUTOHIDE_TIMER = 20121220;
-  static UINT_PTR timer;
+  UINT_PTR timer = 0;
   bool shown;
 };
-
-UINT_PTR UIImpl::timer = 0;
 
 void UIImpl::Show() {
   if (!panel.IsWindow())
@@ -45,6 +42,7 @@ void UIImpl::Show() {
     KillTimer(panel.m_hWnd, AUTOHIDE_TIMER);
     timer = 0;
   }
+  RemovePropW(panel.m_hWnd, kTipOwner);
 }
 
 void UIImpl::Hide() {
@@ -56,6 +54,7 @@ void UIImpl::Hide() {
     KillTimer(panel.m_hWnd, AUTOHIDE_TIMER);
     timer = 0;
   }
+  RemovePropW(panel.m_hWnd, kTipOwner);
 }
 
 void UIImpl::ShowWithTimeout(size_t millisec) {
@@ -64,9 +63,16 @@ void UIImpl::ShowWithTimeout(size_t millisec) {
   DLOG(INFO) << "ShowWithTimeout: " << millisec;
   panel.ShowWindow(SW_SHOWNA);
   shown = true;
-  SetTimer(panel.m_hWnd, AUTOHIDE_TIMER, static_cast<UINT>(millisec),
-           &UIImpl::OnTimer);
-  timer = UINT_PTR(this);
+  if (!SetPropW(panel.m_hWnd, kTipOwner, reinterpret_cast<HANDLE>(this))) {
+    Hide();
+    return;
+  }
+  timer = SetTimer(panel.m_hWnd, AUTOHIDE_TIMER, static_cast<UINT>(millisec),
+                   &UIImpl::OnTimer);
+  if (!timer) {
+    RemovePropW(panel.m_hWnd, kTipOwner);
+    Hide();
+  }
 }
 VOID CALLBACK UIImpl::OnTimer(_In_ HWND hwnd,
                               _In_ UINT uMsg,
@@ -74,38 +80,39 @@ VOID CALLBACK UIImpl::OnTimer(_In_ HWND hwnd,
                               _In_ DWORD dwTime) {
   DLOG(INFO) << "OnTimer:";
   KillTimer(hwnd, idEvent);
-  UIImpl* self = (UIImpl*)timer;
-  timer = 0;
-  if (self) {
+  // Resolve through the live window, never a process-wide/dangling UI pointer.
+  auto self = reinterpret_cast<UIImpl*>(GetPropW(hwnd, kTipOwner));
+  if (self && self->panel.m_hWnd == hwnd)
     self->Hide();
-    self->shown = false;
-  }
 }
 
 bool UI::Create(HWND parent) {
   if (pimpl_) {
-    pimpl_->panel.Create(
-        parent, 0, 0, WS_POPUP,
-        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-        0U, 0);
-    return true;
+    if (pimpl_->panel.IsWindow())
+      return true;
+    return pimpl_->panel.Create(
+               parent, 0, 0, WS_POPUP,
+               WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
+                   WS_EX_TRANSPARENT,
+               0U, 0) != NULL;
   }
 
   pimpl_ = new UIImpl(*this);
   if (!pimpl_)
     return false;
 
-  pimpl_->panel.Create(
-      parent, 0, 0, WS_POPUP,
-      WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-      0U, 0);
-  return true;
+  return pimpl_->panel.Create(
+             parent, 0, 0, WS_POPUP,
+             WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE |
+                 WS_EX_TRANSPARENT,
+             0U, 0) != NULL;
 }
 
 void UI::Destroy(bool full) {
   if (pimpl_) {
     // destroy panel
     if (pimpl_->panel.IsWindow()) {
+      pimpl_->Hide();  // Cancel the status-tip timer before its owner is destroyed.
       pimpl_->panel.DestroyWindow();
     }
     if (full) {
@@ -142,7 +149,7 @@ void UI::ShowWithTimeout(size_t millisec) {
 }
 
 bool UI::IsCountingDown() const {
-  return pimpl_ && pimpl_->timer != 0;
+  return pimpl_ && pimpl_->panel.IsWindow() && pimpl_->timer != 0;
 }
 
 bool UI::IsShown() const {
