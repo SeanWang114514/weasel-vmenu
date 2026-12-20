@@ -9,12 +9,7 @@ using namespace std;
 using namespace weasel;
 
 CCandidateList::CCandidateList(com_ptr<WeaselTSF> pTextService)
-    : _ui(make_unique<UI>()),
-      _tsf(pTextService),
-      _pbShow(TRUE),
-      _inputPos{0, 0, 0, 0},
-      _statusSeen(false),
-      _lastAscii(false) {
+    : _ui(make_unique<UI>()), _tsf(pTextService), _pbShow(TRUE) {
   _cRef = 1;
 }
 
@@ -84,16 +79,10 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
 }
 
 STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
-  if (!showCandidateWindow) {
-    _ui->Hide();
-  } else if (_ui->status().composing) {
+  if (showCandidateWindow)
     _ui->Show();
-  } else if (!_ui->IsCountingDown()) {
-    // TSF can request Show(TRUE) after a timed mode tip was displayed.
-    // UI::Show cancels that timer, so never promote a tip to persistent UI
-    // or resurrect it after timeout; only real compositions may stay shown.
+  else
     _ui->Hide();
-  }
   return S_OK;
 }
 
@@ -224,43 +213,21 @@ void CCandidateList::UpdateUI(const Context& ctx, const Status& status) {
   /// In UWP, candidate window will only be shown
   /// if it is owned by active view window
   //_UpdateOwner();
-  // Show the mode tip in the TSF client, using its current caret position.
-  const bool asciiChanged = _statusSeen && status.ascii_mode != _lastAscii;
-  const bool schemaChanged = _statusSeen && !status.schema_id.empty() &&
-                             !_lastSchema.empty() &&
-                             status.schema_id != _lastSchema;
-  const bool showTip = !status.composing && (asciiChanged || schemaChanged);
-  _statusSeen = true;
-  _lastAscii = status.ascii_mode;
-  _lastSchema = status.schema_id;
-  if (showTip) {
-    // EndUI may have destroyed the window; UI::Create must be idempotent.
-    _ui->style() = _style;
-    if (!_ui->Create(_GetActiveWnd()))
-      return;
-    if (_inputPos.bottom > _inputPos.top || _inputPos.right > _inputPos.left)
-      _ui->UpdateInputPosition(_inputPos);
-  }
-
   _ui->Update(ctx, status);
   if (_pbShow == FALSE)
     _UpdateUIElement();
 
   if (status.composing)
     Show(_pbShow);
-  else if (showTip)
-    _ui->ShowWithTimeout(1200);
-  else if (!_ui->IsCountingDown())
+  else
     Show(FALSE);
 }
 
 void CCandidateList::UpdateStyle(const UIStyle& sty) {
-  _style = sty;
   _ui->style() = sty;
 }
 
 void CCandidateList::UpdateInputPosition(RECT const& rc) {
-  _inputPos = rc;
   _ui->UpdateInputPosition(rc);
 }
 
@@ -271,9 +238,6 @@ void CCandidateList::Destroy() {
 }
 
 void CCandidateList::DestroyAll() {
-  _statusSeen = false;
-  _lastSchema.clear();
-  _inputPos = {0, 0, 0, 0};
   // EndUI();
   Show(FALSE);
   _DisposeUIWindowAll();

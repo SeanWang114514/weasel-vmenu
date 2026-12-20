@@ -87,11 +87,5 @@ class CCandidateList : public ITfIntegratableCandidateListUIElement,
   BOOL _pbShow;
   weasel::UIStyle _style;
 
-  // 中英/方案切换提示（TSF 侧）：记录上次状态与最近插入点。
-  RECT _inputPos;            // 最近一次插入点，提示窗据此定位
-  bool _statusSeen;          // 是否已收到过服务端状态，首次不提示
-  bool _lastAscii;           // 上次 ascii_mode，用来发现中英切换
-  std::wstring _lastSchema;  // 上次方案 ID，用来发现方案切换
-
   com_ptr<ITfContext> _pContextDocument;
 };
