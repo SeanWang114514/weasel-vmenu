@@ -84,10 +84,16 @@ STDMETHODIMP CCandidateList::GetGUID(GUID* pguid) {
 }
 
 STDMETHODIMP CCandidateList::Show(BOOL showCandidateWindow) {
-  if (showCandidateWindow)
-    _ui->Show();
-  else
+  if (!showCandidateWindow) {
     _ui->Hide();
+  } else if (_ui->status().composing) {
+    _ui->Show();
+  } else if (!_ui->IsCountingDown()) {
+    // TSF can request Show(TRUE) after a timed mode tip was displayed.
+    // UI::Show cancels that timer, so never promote a tip to persistent UI
+    // or resurrect it after timeout; only real compositions may stay shown.
+    _ui->Hide();
+  }
   return S_OK;
 }
 
